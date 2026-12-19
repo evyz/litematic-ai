@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/binary"
@@ -41,7 +42,9 @@ type chunkStream struct {
 	hub    *hub
 	conn   *websocket.Conn
 	userID int64
-	mapID  string
+	// Hash of the session token, see sessionEnded.
+	session []byte
+	mapID   string
 
 	// Held while a column is read from the database and sent. So an edit that is committed in
 	// between is sent after the old blocks, never before them.
@@ -101,6 +104,20 @@ func (h *hub) walletChanged(id int64) {
 	}
 }
 
+// sessionEnded closes the connections of a session. The client then shows the login page.
+func (h *hub) sessionEnded(session store.Session) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c, ctx := range h.clients {
+		if bytes.Equal(c.session, session.TokenHash) {
+			go func() {
+				c.sendError(ctx, "unauthorized", "login required")
+				c.conn.Close(websocket.StatusPolicyViolation, "unauthorized")
+			}()
+		}
+	}
+}
+
 // queueChanged only tells clients to ask for the queue again: places differ from user to user.
 func (h *hub) queueChanged() {
 	h.mu.Lock()
@@ -134,7 +151,7 @@ func (s *server) websocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stream := &chunkStream{store: s.store, hub: s.hub, conn: conn, sent: map[column]bool{}}
-	user, err := s.store.UserByToken(ctx, msg.Token)
+	session, err := s.store.SessionByToken(ctx, msg.Token)
 	if msg.Type != "auth" || errors.Is(err, store.ErrUnauthorized) {
 		stream.sendError(ctx, "unauthorized", "login required")
 		conn.Close(websocket.StatusPolicyViolation, "unauthorized")
@@ -145,7 +162,7 @@ func (s *server) websocket(w http.ResponseWriter, r *http.Request) {
 		conn.Close(websocket.StatusInternalError, "internal error")
 		return
 	}
-	stream.userID = user.ID
+	stream.userID, stream.session = session.UserID, session.TokenHash
 	s.hub.mu.Lock()
 	s.hub.clients[stream] = ctx
 	s.hub.mu.Unlock()

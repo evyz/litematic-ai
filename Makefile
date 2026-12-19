@@ -23,9 +23,9 @@ evals: env
 	docker build -q -t litematic-ai-evals --target evals -f services/ai/Dockerfile .
 	docker compose run --rm evals $(ARGS)
 
-# Run the API outside Docker, against Postgres and RabbitMQ from compose
+# Run the API outside Docker, against the other services from compose
 api: env
-	PAYMENTS_WEBHOOK_URL=http://host.docker.internal:8080/api/payments/webhook docker compose up -d --wait postgres rabbitmq payments
+	PAYMENTS_WEBHOOK_URL=http://host.docker.internal:8080/api/payments/webhook docker compose up -d --wait postgres rabbitmq payments keycloak
 	docker compose stop api
 	cd services/api && set -a && . ../../.env && . ./.env && set +a && go run .
 

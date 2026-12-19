@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/evyz/litematic-ai/services/api/internal/api"
+	"github.com/evyz/litematic-ai/services/api/internal/keycloak"
 	"github.com/evyz/litematic-ai/services/api/internal/queue"
 	"github.com/evyz/litematic-ai/services/api/internal/store"
 )
@@ -34,8 +35,12 @@ func run() error {
 	if rabbitURL == "" {
 		return errors.New("RABBITMQ_URL is not set")
 	}
+	keycloakURL, secret := os.Getenv("KEYCLOAK_URL"), os.Getenv("KEYCLOAK_CLIENT_SECRET")
+	if keycloakURL == "" || secret == "" {
+		return errors.New("KEYCLOAK_URL or KEYCLOAK_CLIENT_SECRET is not set")
+	}
 	jobs := queue.New(db, rabbitURL)
-	handler := api.New(db, jobs)
+	handler := api.New(ctx, db, jobs, keycloak.New(keycloakURL, secret))
 	go jobs.Run(ctx)
 
 	srv := &http.Server{

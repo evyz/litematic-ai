@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { MapDetails } from '@/lib/api'
+import type { CameraPose } from '@/lib/saved-cameras'
 import { blockIndex, chunkKey, shouldKeep, type Chunk } from './chunks'
 import { Events } from './events'
 import { Ghost, type BuildPreview } from './ghost'
@@ -44,6 +45,8 @@ interface Config {
   map: MapDetails
   token: string
   settings: WorldSettings
+  /** Where to start, by default above the build. */
+  camera: CameraPose | null
 }
 
 interface LoadedChunk extends Chunk {
@@ -52,6 +55,7 @@ interface LoadedChunk extends Chunk {
 
 const RADIANS_PER_PIXEL = 0.00025 // at sensitivity 1
 const TARGET_DISTANCE = 100
+const REPORT_CAMERA_EVERY = 500 // milliseconds
 const MAX_PITCH = Math.PI / 2 - 0.01
 
 /** The 3D world. It knows nothing about React: the interface listens to its events. */
@@ -84,11 +88,12 @@ export class World {
   private lastFrame = 0
   private fps = { value: 0, frames: 0, since: 0 }
   private lastPosition = ''
+  private lastReport = { time: 0, pose: '' }
   private lastTarget: string | null = null
   private cameraChunk: { cx: number; cz: number } | null = null
   private disposed = false
 
-  constructor({ container, map, token, settings }: Config) {
+  constructor({ container, map, token, settings, camera }: Config) {
     this.container = container
     this.settings = settings
     this.camera.fov = settings.fov
@@ -124,7 +129,8 @@ export class World {
     this.worker.onmessage = ({ data }: MessageEvent<FromWorker>) => this.showMesh(data)
     this.setPalette(map.palette)
 
-    this.placeCamera(map)
+    if (camera) this.restoreCamera(camera)
+    else this.placeCamera(map)
     this.socket = new ChunkSocket(map.id, token, {
       onChunk: (chunk) => this.loadChunk(chunk),
       onPalette: (palette) => this.setPalette(palette),
@@ -200,6 +206,7 @@ export class World {
 
   dispose() {
     this.disposed = true
+    this.reportCamera()
     this.renderer.setAnimationLoop(null)
     this.socket.close()
     this.worker.terminate()
@@ -274,6 +281,20 @@ export class World {
     this.pitch = -0.9
   }
 
+  private restoreCamera({ position, yaw, pitch }: CameraPose) {
+    this.camera.position.set(...position)
+    this.yaw = yaw
+    this.pitch = THREE.MathUtils.clamp(pitch, -MAX_PITCH, MAX_PITCH)
+  }
+
+  private reportCamera() {
+    const pose: CameraPose = { position: this.camera.position.toArray(), yaw: this.yaw, pitch: this.pitch }
+    const key = JSON.stringify(pose)
+    if (key === this.lastReport.pose) return
+    this.lastReport.pose = key
+    this.events.emit('camera', pose)
+  }
+
   private loadChunk(chunk: Chunk) {
     // It may have been sent before the server learned that the camera moved away.
     if (!this.cameraChunk || !shouldKeep(chunk.pos, this.cameraChunk, this.settings.radius)) return
@@ -320,6 +341,10 @@ export class World {
     this.lastFrame = time
     this.countFrame(time)
     this.moveCamera(delta)
+    if (time - this.lastReport.time >= REPORT_CAMERA_EVERY) {
+      this.lastReport.time = time
+      this.reportCamera()
+    }
     this.updateTarget()
     if (this.materials) this.renderer.render(this.scene, this.camera)
   }

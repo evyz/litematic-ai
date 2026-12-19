@@ -47,7 +47,7 @@ class Model:
             "model": self.name,
             "messages": messages,
             "max_tokens": max_tokens,
-            "temperature": 0.2,
+            "temperature": 0.6,
             "response_format": {"type": "json_schema", "json_schema": {"name": "plan", "schema": schema}},
         }
         if self.reasoning:

@@ -1,4 +1,5 @@
 import type { BuildPreview } from '@/world/ghost'
+import { clearCameras } from './saved-cameras'
 
 export interface MapSummary {
   id: string
@@ -24,9 +25,18 @@ const UNAUTHORIZED = 'unauthorized'
 
 export const getToken = () => localStorage.getItem(TOKEN_KEY)
 
-export function logout() {
+/** Forgets the session in this browser. */
+export function endSession() {
   localStorage.removeItem(TOKEN_KEY)
+  clearCameras()
   window.dispatchEvent(new Event(UNAUTHORIZED))
+}
+
+/** Also ends the session on the server. If it cannot be reached, the user leaves anyway. */
+export function logout() {
+  const headers = { Authorization: `Bearer ${getToken()}` }
+  fetch('/api/auth/logout', { method: 'POST', headers, keepalive: true }).catch(() => {})
+  endSession()
 }
 
 /** Calls back when the session has ended, for example because the token expired. */
@@ -49,7 +59,7 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
   }
   if (response.ok) return response
   const body: unknown = await response.json().catch(() => null)
-  if (response.status === 401 && token) logout()
+  if (response.status === 401 && token) endSession()
   const message = (body as { message?: string } | null)?.message
   throw new ApiError(response.status, message ?? `Server error ${response.status}`)
 }
@@ -64,6 +74,12 @@ const post = <T>(path: string, body?: unknown) =>
 
 export async function login(name: string, password: string) {
   const { token } = await post<{ token: string }>('/auth/login', { name, password })
+  localStorage.setItem(TOKEN_KEY, token)
+}
+
+/** Creates an account and logs in. */
+export async function register(name: string, email: string, password: string) {
+  const { token } = await post<{ token: string }>('/auth/register', { name, email, password })
   localStorage.setItem(TOKEN_KEY, token)
 }
 

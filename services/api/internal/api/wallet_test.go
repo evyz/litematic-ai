@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/evyz/litematic-ai/services/api/internal/keycloak"
 	"github.com/evyz/litematic-ai/services/api/internal/queue"
 	"github.com/evyz/litematic-ai/services/api/internal/store"
 	"github.com/google/uuid"
@@ -50,14 +51,15 @@ func TestWalletPostgres(t *testing.T) {
 	if current != schema {
 		t.Fatal(current)
 	}
-	_, err = db.Exec("insert into users(name,password_hash) select 'other',password_hash from users where name='test'")
+	var keycloakID string
+	must(db.QueryRow("select keycloak_id from users where name='test'").Scan(&keycloakID))
+	token, err := s.CreateSession(ctx, keycloakID, "test", "")
 	must(err)
-	token, err := s.Login(ctx, "test", "test")
+	other, err := s.CreateSession(ctx, uuid.NewString(), "other", "")
 	must(err)
-	other, err := s.Login(ctx, "other", "test")
+	session, err := s.SessionByToken(ctx, token)
 	must(err)
-	u, err := s.UserByToken(ctx, token)
-	must(err)
+	u := session.User
 	var project string
 	must(db.QueryRow("insert into maps(user_id,name,data_version,palette) values ($1,'test',1,'[]') returning id", u.ID).Scan(&project))
 	check := func() {
@@ -80,7 +82,7 @@ and reserved<=balance from users u where id=$1`, u.ID).Scan(&ok)
 		}
 	}
 	t.Setenv("PAYMENTS_MOCK", "false")
-	handler := New(s, queue.New(s, ""))
+	handler := New(ctx, s, queue.New(s, ""), keycloak.New("", ""))
 	post := func(path, body, key string, want int) string {
 		t.Helper()
 		r := httptest.NewRequest("POST", "/api/"+path, strings.NewReader(body))
@@ -104,7 +106,7 @@ and reserved<=balance from users u where id=$1`, u.ID).Scan(&ok)
 	t.Log("mock disabled: 404/404, insufficient funds: 402")
 	t.Setenv("PAYMENTS_MOCK", "true")
 	t.Setenv("PAYMENTS_SECRET", "key")
-	handler = New(s, queue.New(s, ""))
+	handler = New(ctx, s, queue.New(s, ""), keycloak.New("", ""))
 	server := httptest.NewServer(handler)
 	defer server.Close()
 	read := func(c *websocket.Conn) {
@@ -257,8 +259,9 @@ and reserved<=balance from users u where id=$1`, u.ID).Scan(&ok)
 	if entry.Prompt != "tree" || entry.Project != "test" || entry.InputTokens+entry.OutputTokens != 15010 || entry.Tokens != -12000 || entry.BalanceAfter != balance-12000 {
 		t.Fatal(entry)
 	}
-	otherUser, err := s.UserByToken(ctx, other)
+	otherSession, err := s.SessionByToken(ctx, other)
 	must(err)
+	otherUser := otherSession.User
 	private, err := s.WalletPage(ctx, otherUser.ID, first.Entries[49].ID)
 	must(err)
 	if len(private.Entries) != 0 || private.Added != 0 || private.Spent != 0 {

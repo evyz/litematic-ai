@@ -9,6 +9,7 @@ Work in progress: v0.6, the first version with AI. See the [plan](docs/plan.md) 
 ```
 apps/web      Vite, React, Three.js: projects and the 3D viewer
 services/api  Go: HTTP API, .litematic import, chunk streaming
+services/keycloak  accounts: the realm that Keycloak imports at the first start
 services/payments  Go test checkout for local development
 services/ai   Python: asks the model for a build plan, evals
 contracts/    build plan format and fixtures shared by the services
@@ -35,6 +36,23 @@ docker compose up -d --build --wait
 the client with hot reload on http://localhost:5173.
 
 Blocks use generated textures until a texture pack is added, see [apps/web/assets](apps/web/assets/README.md).
+
+## Accounts
+
+Log in with `test` / `test` or sign up. Accounts and passwords are kept by Keycloak, but users never see it:
+the forms are ours, and only the API talks to it. The browser gets our own session token.
+
+Admin console: http://127.0.0.1:8085, name and password are `KEYCLOAK_ADMIN*` in `.env`. To ban someone choose the
+`litematic` realm, **Users**, the user, and turn **Enabled** off. Within about 30 seconds their sessions end, open
+projects close and requests in the AI queue are canceled. Turn it on to unban, the projects stay.
+**Sessions → Sign out** also works.
+
+The API passes passwords to Keycloak itself (direct access grant). That is the price of own forms: Google login or
+two-factor codes would need a redirect to the pages of Keycloak. E-mails are not verified, there is no mail server.
+
+An installation from before Keycloak needs the `KEYCLOAK_*` lines from `.env.example` in `.env`, and everyone logs in
+once more. [realm.json](services/keycloak/realm.json) is read only when the realm does not exist yet, later changes
+go through the console.
 
 ## AI
 
@@ -97,7 +115,9 @@ anything to fix one of its requests, or the number stops meaning anything.
 | Method | Path | |
 |---|---|---|
 | GET | `/healthz` | service and database status |
-| POST | `/api/auth/login` | `{"name", "password"}` → `{"token"}` |
+| POST | `/api/auth/login` | `{"name", "password"}` → `{"token"}`, the name may be an e-mail |
+| POST | `/api/auth/register` | `{"name", "email", "password"}` → `{"token"}` |
+| POST | `/api/auth/logout` | end this session |
 | GET | `/api/maps` | list of projects |
 | POST | `/api/maps` | multipart form: `file` with a `.litematic` and an optional `name` |
 | GET | `/api/maps/{id}` | project, palette and non-empty chunk columns |
@@ -123,11 +143,9 @@ body in X-Signature. Same amount retries return 204, conflicting amounts 409 and
 GET /api/wallet returns balance, reserved, entries and topUpEnabled. A private wallet event asks
 all connections of the owner to fetch it again, including on reconnect.
 
-Everything except login and the signed webhook needs `Authorization: Bearer <token>`. In the WebSocket the client first sends
+Everything except login, registration and the signed webhook needs `Authorization: Bearer <token>`. In the WebSocket the client first sends
 `{"type": "auth", "token"}`, then `{"type": "camera.chunk", "mapId", "cx", "cz", "radius"}` each time
 the camera enters another chunk.
-
-The development user is defined in `services/api/migrations/00002_test_user.sql`.
 
 An edit has two opposite corners and either a block or rules:
 

@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/evyz/litematic-ai/services/api/internal/keycloak"
 	"github.com/evyz/litematic-ai/services/api/internal/litematic"
 	"github.com/evyz/litematic-ai/services/api/internal/queue"
 	"github.com/evyz/litematic-ai/services/api/internal/store"
@@ -25,19 +26,24 @@ const (
 )
 
 type server struct {
-	store *store.Store
-	hub   *hub
-	queue *queue.Queue
+	store    *store.Store
+	hub      *hub
+	queue    *queue.Queue
+	keycloak *keycloak.Client
 }
 
-func New(s *store.Store, q *queue.Queue) http.Handler {
-	srv := &server{s, newHub(), q}
+// New also starts checking sessions in the background until ctx is done.
+func New(ctx context.Context, s *store.Store, q *queue.Queue, k *keycloak.Client) http.Handler {
+	srv := &server{s, newHub(), q, k}
+	go srv.watchSessions(ctx)
 	q.OnChange = srv.hub.queueChanged
 	mux := http.NewServeMux()
 	s.OnWallet = srv.hub.walletChanged
 	srv.walletRoutes(mux)
 	mux.HandleFunc("GET /healthz", srv.health)
 	mux.HandleFunc("POST /api/auth/login", srv.login)
+	mux.HandleFunc("POST /api/auth/register", srv.register)
+	mux.HandleFunc("POST /api/auth/logout", srv.logout)
 	mux.HandleFunc("POST /api/maps", srv.auth(srv.importMap))
 	mux.HandleFunc("GET /api/maps", srv.auth(srv.listMaps))
 	mux.HandleFunc("GET /api/maps/{id}", srv.auth(srv.getMap))
@@ -70,43 +76,6 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "database": "ok"})
-}
-
-func (s *server) login(w http.ResponseWriter, r *http.Request) {
-	var body struct{ Name, Password string }
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "bad_request", "expected JSON with name and password")
-		return
-	}
-	token, err := s.store.Login(r.Context(), litematic.CleanText(body.Name), body.Password)
-	if errors.Is(err, store.ErrUnauthorized) {
-		writeError(w, http.StatusUnauthorized, "unauthorized", "wrong name or password")
-		return
-	}
-	if err != nil {
-		internalError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"token": token})
-}
-
-type userHandler func(http.ResponseWriter, *http.Request, store.User)
-
-// auth requires a valid token: "Authorization: Bearer <token>".
-func (s *server) auth(next userHandler) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		user, err := s.store.UserByToken(r.Context(), token)
-		if errors.Is(err, store.ErrUnauthorized) {
-			writeError(w, http.StatusUnauthorized, "unauthorized", "login required")
-			return
-		}
-		if err != nil {
-			internalError(w, err)
-			return
-		}
-		next(w, r, user)
-	}
 }
 
 type mapSummary struct {

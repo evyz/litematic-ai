@@ -1,8 +1,12 @@
+import type { CameraPose } from '@/lib/saved-cameras'
+
 export type ConnectionStatus = 'connecting' | 'online' | 'offline'
 
 interface WorldEventMap {
   /** Key of the block under the cursor. */
   target: [key: string | null]
+  /** The camera has moved or turned. Comes at most twice a second and once at the end. */
+  camera: [pose: CameraPose]
   pointer_lock: [locked: boolean]
   connection: [status: ConnectionStatus]
   /** Blocks were changed, maybe in another tab. */

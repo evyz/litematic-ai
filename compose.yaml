@@ -21,6 +21,52 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  # Only once: a database for Keycloak next to ours.
+  keycloak-db:
+    image: postgres:18.7-alpine
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:?run make env}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?run make env}
+    command: ["sh", "-c", "psql -d postgres -tAc \"select 1 from pg_database where datname = 'keycloak'\" | grep -q 1 || createdb keycloak"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Accounts and passwords. Users never see its pages: the client has its own forms, and only the API
+  # talks to it. The admin console is on KEYCLOAK_PORT.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.3
+    # The realm is imported only when it does not exist yet. start-dev allows plain HTTP, for a server use start.
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:?run make env}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?run make env}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: ${POSTGRES_USER:?run make env}
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD:?run make env}
+      # Goes into the tokens. Without it they would depend on how the API reaches Keycloak, in Docker or outside.
+      KC_HOSTNAME: http://127.0.0.1:${KEYCLOAK_PORT:-8085}
+      KC_HEALTH_ENABLED: "true"
+      JAVA_OPTS_KC_HEAP: -Xms64m -Xmx384m
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:?run make env}
+    ports:
+      - "127.0.0.1:${KEYCLOAK_PORT:-8085}:8080"
+    volumes:
+      - ./services/keycloak/realm.json:/opt/keycloak/data/import/realm.json:ro
+    depends_on:
+      keycloak-db:
+        condition: service_completed_successfully
+    healthcheck:
+      # The image has no curl or wget.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 120s
+    restart: unless-stopped
+
   payments:
     build: services/payments
     environment:
@@ -45,6 +91,8 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD:?run make env}
       PGDATABASE: ${POSTGRES_DB:?run make env}
       RABBITMQ_URL: amqp://${RABBITMQ_USER:?run make env}:${RABBITMQ_PASSWORD:?run make env}@rabbitmq:5672/
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:?run make env}
     ports:
       - "127.0.0.1:${API_PORT:?run make env}:8080"
     depends_on:

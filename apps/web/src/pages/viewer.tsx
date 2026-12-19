@@ -11,7 +11,8 @@ import { Sidebar } from '@/features/editor/sidebar'
 import { Toolbar } from '@/features/editor/toolbar'
 import { useEditor, type Editor } from '@/features/editor/use-editor'
 import { loadSettings, saveSettings, SettingsPopover } from '@/features/viewer-settings'
-import { getMap, getToken, logout, type MapDetails } from '@/lib/api'
+import { endSession, getMap, getToken, type MapDetails } from '@/lib/api'
+import { loadCamera, saveCamera } from '@/lib/saved-cameras'
 import type { ConnectionStatus } from '@/world/events'
 import { World } from '@/world/world'
 
@@ -72,6 +73,7 @@ function Viewer({ map, onError }: { map: MapDetails; onError: (message: string) 
         map,
         token: getToken() ?? '',
         settings: loadSettings(),
+        camera: loadCamera(map.id),
       })
     } catch (e) {
       console.error(e)
@@ -79,7 +81,9 @@ function Viewer({ map, onError }: { map: MapDetails; onError: (message: string) 
       return
     }
     world.subscribe('pointer_lock', setLocked)
-    world.subscribe('error', (code, message) => (code === 'unauthorized' ? logout() : onError(message)))
+    world.subscribe('error', (code, message) => (code === 'unauthorized' ? endSession() : onError(message)))
+    // After a logout the world still reports its last position, which must not be saved.
+    world.subscribe('camera', (pose) => getToken() && saveCamera(map.id, pose))
     setWorld(world)
     return () => {
       world.dispose()

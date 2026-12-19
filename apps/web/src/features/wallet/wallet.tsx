@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { CoinsIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Link } from "react-router"
-import { createPayment, getToken, getWallet, type Wallet } from '@/lib/api'
+import { createPayment, endSession, getToken, getWallet, type Wallet } from '@/lib/api'
 import type { World } from '@/world/world'
 
 export function useWallet(world: World | null) {
@@ -32,7 +32,9 @@ export function useWallet(world: World | null) {
         socket = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws')
         socket.onopen = () => socket.send(JSON.stringify({ type: 'auth', token: getToken() }))
         socket.onmessage = (event) => {
-          if (JSON.parse(event.data).type === 'wallet') {
+          const message = JSON.parse(event.data)
+          if (message.type === 'error' && message.code === 'unauthorized') endSession()
+          if (message.type === 'wallet') {
             delay = 1000
             void refresh()
           }

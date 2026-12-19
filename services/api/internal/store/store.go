@@ -4,9 +4,6 @@ package store
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
@@ -15,7 +12,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/pressly/goose/v3"
-	"golang.org/x/crypto/bcrypt"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -24,25 +20,7 @@ import (
 	"github.com/evyz/litematic-ai/services/api/migrations"
 )
 
-const sessionTTL = 30 * 24 * time.Hour
-
-// ErrUnauthorized means a wrong password, or an unknown or expired token.
-var ErrUnauthorized = errors.New("unauthorized")
-
 var ErrNotFound = errors.New("not found")
-
-type User struct {
-	ID           int64
-	Name         string
-	PasswordHash string
-}
-
-type Session struct {
-	TokenHash []byte `gorm:"primaryKey"`
-	UserID    int64
-	User      User
-	ExpiresAt time.Time
-}
 
 type Map struct {
 	ID          string `gorm:"default:gen_random_uuid()"`
@@ -119,44 +97,6 @@ func (s *Store) Ping(ctx context.Context) error {
 		return err
 	}
 	return db.PingContext(ctx)
-}
-
-// Login checks the password and creates a session. The token itself is not stored.
-func (s *Store) Login(ctx context.Context, name, password string) (string, error) {
-	var user User
-	err := s.db.WithContext(ctx).Where("name = ?", name).Take(&user).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", ErrUnauthorized
-	}
-	if err != nil {
-		return "", err
-	}
-	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)) != nil {
-		return "", ErrUnauthorized
-	}
-	raw := make([]byte, 32)
-	rand.Read(raw)
-	token := hex.EncodeToString(raw)
-	session := Session{TokenHash: hashToken(token), UserID: user.ID, ExpiresAt: time.Now().Add(sessionTTL)}
-	if err := s.db.WithContext(ctx).Omit("User").Create(&session).Error; err != nil {
-		return "", err
-	}
-	return token, nil
-}
-
-func (s *Store) UserByToken(ctx context.Context, token string) (User, error) {
-	var session Session
-	err := s.db.WithContext(ctx).Joins("User").
-		Where("token_hash = ? and expires_at > now()", hashToken(token)).Take(&session).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return User{}, ErrUnauthorized
-	}
-	return session.User, err
-}
-
-func hashToken(token string) []byte {
-	sum := sha256.Sum256([]byte(token))
-	return sum[:]
 }
 
 // CreateMap saves the whole project in one transaction. The uploaded file becomes version 1.
