@@ -18,6 +18,7 @@ export interface BuildPreview {
 /** Shows a build under the cursor. It has its own palette and textures, so the map does not change. */
 export class Ghost {
   readonly object = new THREE.Group()
+  readonly ready: Promise<void>
   private readonly size: Vec3
   private readonly box = new SelectionBox()
   private readonly meshes: THREE.Mesh[] = []
@@ -49,7 +50,7 @@ export class Ghost {
       this.meshes.push(...meshes)
     }
     if (this.meshes.length) this.object.add(...this.meshes)
-    void createTextureArray(compiled.textures).then((textures) => {
+    this.ready = createTextureArray(compiled.textures).then((textures) => {
       if (this.disposed) {
         textures.dispose()
         return
@@ -61,6 +62,12 @@ export class Ghost {
         mesh.visible = true
       }
     })
+  }
+
+  /** Show only the build, without the placement highlight. */
+  showPreview() {
+    this.box.show(null)
+    this.object.visible = true
   }
 
   /** The smallest corner of the build when it stands on this cell. */

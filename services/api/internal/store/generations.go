@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -41,19 +42,20 @@ type Chat struct {
 }
 
 type Generation struct {
-	ID           string     `gorm:"default:gen_random_uuid()" json:"id"`
-	ChatID       string     `json:"-"`
-	Prompt       string     `json:"prompt"`
-	Status       string     `gorm:"default:queued" json:"status"`
-	Plan         []byte     `json:"-"`
-	Error        string     `json:"error"`
-	Model        string     `json:"model"`
-	InputTokens  int        `json:"inputTokens"`
-	OutputTokens int        `json:"outputTokens"`
-	Attempts     int        `json:"attempts"`
-	CreatedAt    time.Time  `json:"createdAt"`
-	StartedAt    *time.Time `json:"startedAt"`
-	FinishedAt   *time.Time `json:"finishedAt"`
+	ReservedTokens int64      `json:"-"`
+	ID             string     `gorm:"default:gen_random_uuid()" json:"id"`
+	ChatID         string     `json:"-"`
+	Prompt         string     `json:"prompt"`
+	Status         string     `gorm:"default:queued" json:"status"`
+	Plan           []byte     `json:"-"`
+	Error          string     `json:"error"`
+	Model          string     `json:"model"`
+	InputTokens    int        `json:"inputTokens"`
+	OutputTokens   int        `json:"outputTokens"`
+	Attempts       int        `json:"attempts"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	StartedAt      *time.Time `json:"startedAt"`
+	FinishedAt     *time.Time `json:"finishedAt"`
 }
 
 // Job is a waiting or running request of the user.
@@ -71,6 +73,7 @@ type Job struct {
 
 // Task is what a worker needs to know about a request.
 type Task struct {
+	Budget int64  `json:"budget"`
 	ID     string `json:"id"`
 	Prompt string `json:"prompt"`
 	// The last successful answer of the chat, so that "make it taller" works.
@@ -143,21 +146,21 @@ func findGeneration(db *gorm.DB, userID int64, id string) (Generation, error) {
 // StartChat creates a chat in a project together with its first request.
 func (s *Store) StartChat(ctx context.Context, userID int64, mapID, prompt string) (Chat, error) {
 	chat := Chat{MapID: mapID, Title: title(prompt)}
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.reserve(ctx, userID, func(tx *gorm.DB, budget int64) error {
 		if _, err := findMap(tx, userID, mapID); err != nil {
 			return err
 		}
 		if err := tx.Create(&chat).Error; err != nil {
 			return err
 		}
-		return enqueue(tx, userID, chat.ID, prompt)
+		return enqueue(tx, budget, userID, chat.ID, prompt)
 	})
 	return chat, err
 }
 
 // Continue adds a request to a chat. The chat must not have an unfinished one.
 func (s *Store) Continue(ctx context.Context, userID int64, chatID, prompt string) error {
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return s.reserve(ctx, userID, func(tx *gorm.DB, budget int64) error {
 		chat, err := findChat(tx.Clauses(clause.Locking{Strength: "UPDATE"}), userID, chatID)
 		if err != nil {
 			return err
@@ -170,18 +173,27 @@ func (s *Store) Continue(ctx context.Context, userID int64, chatID, prompt strin
 		if active > 0 {
 			return ErrChatBusy
 		}
-		if err := enqueue(tx, userID, chatID, prompt); err != nil {
+		if err := enqueue(tx, budget, userID, chatID, prompt); err != nil {
 			return err
 		}
 		return tx.Model(&chat).Update("updated_at", time.Now()).Error
 	})
 }
 
-func enqueue(tx *gorm.DB, userID int64, chatID, prompt string) error {
-	// The lock makes parallel requests of one user wait, otherwise they could pass the limit together.
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").Take(&User{}, userID).Error; err != nil {
-		return err
-	}
+func (s *Store) reserve(ctx context.Context, userID int64, create func(*gorm.DB, int64) error) error {
+	return s.walletTx(ctx, userID, func(tx *gorm.DB, w Wallet) (bool, error) {
+		budget := min(w.Balance-w.Reserved, 12000)
+		if budget < 3000 {
+			return false, ErrFunds
+		}
+		if err := create(tx, budget); err != nil {
+			return false, err
+		}
+		return true, tx.Exec("update users set reserved=reserved+? where id=?", budget, userID).Error
+	})
+}
+
+func enqueue(tx *gorm.DB, budget, userID int64, chatID, prompt string) error {
 	var active int64
 	err := tx.Raw(`select count(*) from generations g join chats c on c.id = g.chat_id join maps m on m.id = c.map_id
 		where m.user_id = ? and g.status in ('queued', 'running')`, userID).Scan(&active).Error
@@ -191,7 +203,7 @@ func enqueue(tx *gorm.DB, userID int64, chatID, prompt string) error {
 	if active >= MaxActive {
 		return ErrQueueFull
 	}
-	return tx.Omit("plan").Create(&Generation{ChatID: chatID, Prompt: prompt}).Error
+	return tx.Omit("plan").Create(&Generation{ReservedTokens: budget, ChatID: chatID, Prompt: prompt}).Error
 }
 
 func title(prompt string) string {
@@ -261,19 +273,7 @@ func (s *Store) Reorder(ctx context.Context, userID int64, ids []string) error {
 
 // Cancel returns whether a worker was already busy with the request.
 func (s *Store) Cancel(ctx context.Context, userID int64, id string) (wasRunning bool, err error) {
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		g, err := findGeneration(tx.Clauses(clause.Locking{Strength: "UPDATE"}), userID, id)
-		if err != nil {
-			return err
-		}
-		if g.Status != StatusQueued && g.Status != StatusRunning {
-			return nil
-		}
-		wasRunning = g.Status == StatusRunning
-		return tx.Model(&Generation{}).Where("id = ?", id).
-			Updates(map[string]any{"status": StatusCanceled, "finished_at": time.Now()}).Error
-	})
-	return wasRunning, err
+	return s.settle(ctx, userID, id, map[string]any{"status": StatusCanceled}, nil)
 }
 
 // StartNext marks the first waiting request as running and publishes it, unless all workers are busy.
@@ -299,7 +299,7 @@ func (s *Store) StartNext(ctx context.Context, workers int, publish func(Task) e
 		if err != nil {
 			return err
 		}
-		task := Task{ID: g.ID, Prompt: g.Prompt}
+		task := Task{Budget: g.ReservedTokens, ID: g.ID, Prompt: g.Prompt}
 		var previous Generation
 		err = tx.Where("chat_id = ? and status = 'done'", g.ChatID).Order("created_at desc").Take(&previous).Error
 		if err == nil {
@@ -329,23 +329,80 @@ func (s *Store) Finish(ctx context.Context, r Result) error {
 	}
 	values := map[string]any{
 		"status": StatusDone, "error": r.Error, "model": r.Model, "attempts": r.Attempts,
-		"input_tokens": r.InputTokens, "output_tokens": r.OutputTokens, "finished_at": time.Now(),
+		"input_tokens": r.InputTokens, "output_tokens": r.OutputTokens,
 	}
 	if r.Error == "" {
 		values["plan"] = gorm.Expr("?::jsonb", string(r.Plan))
 	} else {
 		values["status"] = StatusFailed
 	}
-	return s.db.WithContext(ctx).Model(&Generation{}).
-		Where("id = ? and status = 'running'", r.ID).Updates(values).Error
+	_, err := s.settle(ctx, 0, r.ID, values, nil)
+	return err
 }
 
-// FailStale gives up on requests whose worker has disappeared.
+// Resolve ownership without row locks. Always lock the wallet before the generation.
+func (s *Store) settle(ctx context.Context, userID int64, id string, values map[string]any, cutoff *time.Time) (bool, error) {
+	if userID == 0 {
+		res := s.db.WithContext(ctx).Raw(`select m.user_id from generations g join chats c on c.id=g.chat_id join maps m on m.id=c.map_id where g.id=?`, id).Scan(&userID)
+		if res.Error != nil || res.RowsAffected == 0 {
+			return false, res.Error
+		}
+	}
+	running := false
+	err := s.walletTx(ctx, userID, func(tx *gorm.DB, w Wallet) (bool, error) {
+		g, err := findGeneration(tx.Clauses(clause.Locking{Strength: "UPDATE"}), userID, id)
+		if err != nil {
+			return false, err
+		}
+		q := tx.Model(&Generation{}).Where("id=?", id)
+		if values["status"] == StatusCanceled {
+			q = q.Where("status in ('queued','running')")
+		} else {
+			q = q.Where("status='running'")
+		}
+		if cutoff != nil {
+			q = q.Where("started_at < ?", *cutoff)
+		}
+		values["finished_at"] = time.Now()
+		res := q.Updates(values)
+		if res.Error != nil || res.RowsAffected == 0 {
+			return false, res.Error
+		}
+		running = g.Status == StatusRunning
+		var charge int64
+		if values["status"] == StatusDone {
+			used := int64(values["input_tokens"].(int)) + int64(values["output_tokens"].(int))
+			charge = min(used, g.ReservedTokens)
+			if used > charge {
+				slog.Warn("generation exceeded budget", "id", id, "used", used, "budget", charge)
+			}
+		}
+		if err := tx.Exec("update users set reserved=reserved-?,balance=balance-? where id=?", g.ReservedTokens, charge, userID).Error; err != nil {
+			return false, err
+		}
+		if values["status"] == StatusDone {
+			return true, tx.Exec("insert into wallet_entries(user_id,kind,tokens,balance_after,generation_id) values (?,'generation',?,?,?)", userID, -charge, w.Balance-charge, id).Error
+		}
+		return true, nil
+	})
+	return running && err == nil, err
+}
+
 func (s *Store) FailStale(ctx context.Context, after time.Duration) (int64, error) {
-	result := s.db.WithContext(ctx).Model(&Generation{}).
-		Where("status = 'running' and started_at < ?", time.Now().Add(-after)).
-		Updates(map[string]any{
-			"status": StatusFailed, "error": "The AI service did not answer in time", "finished_at": time.Now(),
-		})
-	return result.RowsAffected, result.Error
+	cutoff := time.Now().Add(-after)
+	var ids []string
+	if err := s.db.WithContext(ctx).Model(&Generation{}).Where("status='running' and started_at < ?", cutoff).Pluck("id", &ids).Error; err != nil {
+		return 0, err
+	}
+	var count int64
+	for _, id := range ids {
+		changed, err := s.settle(ctx, 0, id, map[string]any{"status": StatusFailed, "error": "The AI service did not answer in time"}, &cutoff)
+		if err != nil {
+			return count, err
+		}
+		if changed {
+			count++
+		}
+	}
+	return count, nil
 }

@@ -9,6 +9,7 @@ interface WorldEventMap {
   edited: []
   /** The queue of AI requests has changed. */
   queue: []
+  wallet: []
   error: [code: string, message: string]
 }
 

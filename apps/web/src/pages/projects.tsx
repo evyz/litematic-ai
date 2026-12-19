@@ -5,6 +5,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { AccountBar } from '@/features/wallet/profile'
 import { NewProjectDialog } from '@/features/new-project-dialog'
 import { listMaps, logout, type MapSummary } from '@/lib/api'
 
@@ -24,8 +25,9 @@ export function ProjectsPage() {
 
   return (
     <main className="mx-auto w-full max-w-5xl p-4 sm:p-8">
-      <header className="mb-8 flex items-center gap-2">
+      <header className="mb-8 flex flex-wrap items-center gap-2">
         <h1 className="mr-auto text-2xl font-semibold">Projects</h1>
+        <AccountBar />
         <NewProjectDialog />
         <Button variant="ghost" size="icon" aria-label="Log out" title="Log out" onClick={logout}>
           <LogOutIcon />

@@ -85,7 +85,10 @@ type MapVersion struct {
 	CreatedAt time.Time
 }
 
-type Store struct{ db *gorm.DB }
+type Store struct {
+	db       *gorm.DB
+	OnWallet func(int64)
+}
 
 // Open connects to the database and applies migrations.
 // The DSN is empty, so pgx reads the standard PGHOST, PGPORT, PGUSER, PGPASSWORD and PGDATABASE.
@@ -107,7 +110,7 @@ func Open(ctx context.Context) (*Store, error) {
 	if _, err := provider.Up(ctx); err != nil {
 		return nil, fmt.Errorf("apply migrations: %w", err)
 	}
-	return &Store{db}, nil
+	return &Store{db: db}, nil
 }
 
 func (s *Store) Ping(ctx context.Context) error {

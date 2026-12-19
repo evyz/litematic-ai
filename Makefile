@@ -13,6 +13,7 @@ down:
 	docker compose down
 
 test:
+	cd services/payments && go test ./...
 	cd services/api && go test ./...
 	cd apps/web && npm ci && npx tsc --noEmit && npm test
 	docker build -q -t litematic-ai-ai-test --target test -f services/ai/Dockerfile . && docker run --rm litematic-ai-ai-test
@@ -24,9 +25,9 @@ evals: env
 
 # Run the API outside Docker, against Postgres and RabbitMQ from compose
 api: env
-	docker compose up -d --wait postgres rabbitmq
+	docker compose up -d --wait postgres rabbitmq payments
 	docker compose stop api
-	cd services/api && set -a && . ./.env && set +a && go run .
+	cd services/api && set -a && . ../../.env && . ./.env && set +a && go run .
 
 # Run the client with hot reload on http://localhost:5173, the API must be running
 web:

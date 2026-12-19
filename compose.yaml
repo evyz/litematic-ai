@@ -21,9 +21,20 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  payments:
+    build: services/payments
+    environment:
+      PAYMENTS_MOCK: ${PAYMENTS_MOCK:-false}
+      PAYMENTS_SECRET: ${PAYMENTS_SECRET:-}
+    ports:
+      - "127.0.0.1:${PAYMENTS_PORT:-8090}:8090"
+
   api:
     build: services/api
     environment:
+      PAYMENTS_MOCK: ${PAYMENTS_MOCK:-false}
+      PAYMENTS_SECRET: ${PAYMENTS_SECRET:-}
+      PAYMENTS_PORT: ${PAYMENTS_PORT:-8090}
       PGHOST: postgres
       PGPORT: 5432
       PGUSER: ${POSTGRES_USER:?run make env}

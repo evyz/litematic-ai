@@ -28,6 +28,8 @@ func mapError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "not_found", "not found")
 	case errors.Is(err, store.ErrTooLarge), errors.Is(err, store.ErrExport):
 		writeError(w, http.StatusUnprocessableEntity, "unprocessable", err.Error())
+	case errors.Is(err, store.ErrFunds):
+		writeError(w, http.StatusPaymentRequired, "insufficient_tokens", err.Error())
 	case errors.Is(err, store.ErrChatBusy), errors.Is(err, store.ErrQueueFull), errors.Is(err, errNotReady):
 		writeError(w, http.StatusConflict, "conflict", err.Error())
 	default:

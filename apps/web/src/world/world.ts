@@ -129,6 +129,7 @@ export class World {
       onChunk: (chunk) => this.loadChunk(chunk),
       onPalette: (palette) => this.setPalette(palette),
       onEdited: () => this.events.emit('edited'),
+      onWallet: () => this.events.emit('wallet'),
       onQueue: () => this.events.emit('queue'),
       onStatus: (status) => {
         // Sections could become empty while we were offline, and the server does not send empty ones.

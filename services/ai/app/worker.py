@@ -9,7 +9,7 @@ from collections import deque
 import aio_pika
 from aio_pika.abc import AbstractIncomingMessage
 
-from .generate import generate
+from .generate import Result, generate
 from .llm import Model, ModelError, ModelUnavailable
 
 log = logging.getLogger(__name__)
@@ -123,22 +123,25 @@ class Worker:
             "id": request["id"], "plan": None, "error": "", "model": self.model.name,
             "attempts": 0, "inputTokens": 0, "outputTokens": 0,
         }
+        result = Result()
         try:
             async with asyncio.timeout(TIME_LIMIT):
-                result = await generate(self.model, request["prompt"], request.get("previous"))
+                await generate(self.model, request["prompt"], request.get("previous"), request["budget"], result)
         except TimeoutError:
             answer["error"] = "The model was too slow"
         except ModelUnavailable:
-            raise
+            if not result.attempts:
+                raise
+            answer["error"] = "The model became unavailable"
         except ModelError as error:
             log.error("model error: %s", error)
             answer["error"] = "The model server returned an error"
         except Exception:
             log.exception("generation failed")
             answer["error"] = "The AI service has failed"
-        else:
+        finally:
             answer.update(
-                plan=result.plan, error=result.error, attempts=result.attempts,
+                plan=result.plan, error=answer["error"] or result.error, attempts=result.attempts,
                 inputTokens=result.input_tokens, outputTokens=result.output_tokens,
             )
         return answer

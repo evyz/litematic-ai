@@ -34,6 +34,8 @@ func New(s *store.Store, q *queue.Queue) http.Handler {
 	srv := &server{s, newHub(), q}
 	q.OnChange = srv.hub.queueChanged
 	mux := http.NewServeMux()
+	s.OnWallet = srv.hub.walletChanged
+	srv.walletRoutes(mux)
 	mux.HandleFunc("GET /healthz", srv.health)
 	mux.HandleFunc("POST /api/auth/login", srv.login)
 	mux.HandleFunc("POST /api/maps", srv.auth(srv.importMap))

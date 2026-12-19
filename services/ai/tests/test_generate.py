@@ -56,6 +56,19 @@ class FindProblem(unittest.TestCase):
 
 
 class Generate(unittest.IsolatedAsyncioTestCase):
+    async def test_budget(self):
+        requests = []
+        model = fake_model("oops", GOOD, requests=requests)
+        result = await generate(model, "tree", None, budget=1)
+        self.assertEqual((result.error, requests), ("Not enough tokens", []))
+        result = await generate(model, "tree", None, budget=8000)
+        self.assertEqual(result.input_tokens + result.output_tokens, 30)
+        self.assertLess(requests[1]["max_tokens"], requests[0]["max_tokens"])
+        budget = 8000 - requests[0]["max_tokens"] + 1
+        result = await generate(fake_model("oops"), "tree", None, budget=budget)
+        self.assertEqual((result.error, result.attempts, result.input_tokens, result.output_tokens),
+                         ("Not enough tokens", 1, 10, 5))
+
     async def test_repairs_a_bad_answer(self):
         requests = []
         result = await generate(fake_model("oops", ("{", "length"), GOOD, requests=requests), "cabin", None)

@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { getToken, onLogout } from './lib/api'
 import { LoginPage } from './pages/login'
 import { ProjectsPage } from './pages/projects'
+import { ProfilePage } from './features/wallet/profile'
 import './index.css'
 
 // Three.js is needed only here.
@@ -16,6 +17,7 @@ function App() {
   if (!loggedIn) return <LoginPage onLogin={() => setLoggedIn(true)} />
   return (
     <Routes>
+      <Route path="/profile" element={<ProfilePage />} />
       <Route path="/" element={<ProjectsPage />} />
       <Route path="/projects/:id" element={<Suspense><ViewerPage /></Suspense>} />
       <Route path="*" element={<Navigate to="/" replace />} />

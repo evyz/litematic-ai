@@ -6,6 +6,8 @@ import {
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import type { Generation, Job } from '@/lib/api'
+import { WalletMenu } from '../wallet/wallet'
+import { BuildPreviewDialog } from './build-preview-dialog'
 import type { Chats } from './use-chats'
 
 interface Props {
@@ -17,6 +19,8 @@ interface Props {
 export function ChatPanel({ chats, mapId, onPlace }: Props) {
   const [composing, setComposing] = useState(false)
   const { openId, open, queue, error, select } = chats
+  const { wallet } = chats.wallet
+  const low = !wallet || wallet.balance - wallet.reserved < 3000
   const inChat = openId !== null || composing
   const busy = open?.generations.some((g) => g.status === 'queued' || g.status === 'running') ?? false
 
@@ -27,13 +31,14 @@ export function ChatPanel({ chats, mapId, onPlace }: Props) {
 
   return (
     <section aria-label="AI chats" className="flex h-full w-80 max-w-full flex-col gap-3 rounded-lg border bg-background/90 p-3 backdrop-blur-sm">
-      <header className="flex items-center gap-1">
+      <header className="relative flex items-center gap-1">
         {inChat && (
           <Button size="icon-sm" variant="ghost" aria-label="All chats" onClick={leave}><ArrowLeftIcon /></Button>
         )}
         <h2 className="mr-auto min-w-0 truncate text-sm font-medium">
           {openId ? (open?.title ?? 'Loading…') : composing ? 'New chat' : 'AI chats'}
         </h2>
+        <WalletMenu {...chats.wallet} />
         {!composing && (
           <Button
             size="xs" variant={inChat ? 'ghost' : 'default'}
@@ -62,8 +67,8 @@ export function ChatPanel({ chats, mapId, onPlace }: Props) {
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
       {inChat && (
         <Composer
-          key={openId ?? 'new'} disabled={busy || chats.sending}
-          placeholder={busy ? 'Wait for the answer, or start a new chat' : openId ? 'What should be changed?' : 'For example: a small oak tree'}
+          key={openId ?? 'new'} disabled={low || busy || chats.sending}
+          placeholder={!wallet ? 'Checking balance...' : low ? 'Top up to 3,000 available tokens to send' : busy ? 'Wait for the answer, or start a new chat' : openId ? 'What should be changed?' : 'For example: a small oak tree'}
           onSend={async (prompt) => {
             const ok = await chats.send(prompt)
             if (ok) setComposing(false)
@@ -188,8 +193,11 @@ function Answer({ generation: g, job, online, onCancel, onPlace, onRetry }: Answ
     case 'done': {
       const seconds = (Date.parse(g.finishedAt!) - Date.parse(g.startedAt!)) / 1000
       return (
-        <div className="grid justify-items-start gap-1.5">
-          <Button size="sm" onClick={onPlace}><BoxIcon /> Place on the map</Button>
+        <div className="grid min-w-0 grid-cols-1 justify-items-start gap-1.5">
+          <div className="flex items-center gap-1.5">
+            <Button size="sm" onClick={onPlace}><BoxIcon /> Place on the map</Button>
+            <BuildPreviewDialog id={g.id} />
+          </div>
           <p className="text-xs text-muted-foreground tabular-nums" title={`${g.model}, ${g.attempts} attempts`}>
             {seconds.toFixed(0)} s · {(g.inputTokens + g.outputTokens).toLocaleString('en')} tokens
           </p>

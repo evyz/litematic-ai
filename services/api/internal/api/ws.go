@@ -56,11 +56,12 @@ type chunkStream struct {
 // hub knows who looks at which map.
 type hub struct {
 	mu      sync.Mutex
+	clients map[*chunkStream]context.Context
 	streams map[string]map[*chunkStream]context.Context
 }
 
 func newHub() *hub {
-	return &hub{streams: map[string]map[*chunkStream]context.Context{}}
+	return &hub{clients: make(map[*chunkStream]context.Context), streams: map[string]map[*chunkStream]context.Context{}}
 }
 
 func (h *hub) join(ctx context.Context, mapID string, c *chunkStream) {
@@ -87,6 +88,16 @@ func (h *hub) mapChanged(mapID string, chunks []world.ChunkPos) {
 	defer h.mu.Unlock()
 	for c, ctx := range h.streams[mapID] {
 		go c.refresh(ctx, mapID, chunks)
+	}
+}
+
+func (h *hub) walletChanged(id int64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c, ctx := range h.clients {
+		if c.userID == id {
+			go c.write(ctx, websocket.MessageText, []byte(`{"type":"wallet"}`))
+		}
 	}
 }
 
@@ -135,6 +146,11 @@ func (s *server) websocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stream.userID = user.ID
+	s.hub.mu.Lock()
+	s.hub.clients[stream] = ctx
+	s.hub.mu.Unlock()
+	defer func() { s.hub.mu.Lock(); delete(s.hub.clients, stream); s.hub.mu.Unlock() }()
+	stream.write(ctx, websocket.MessageText, []byte(`{"type":"wallet"}`))
 
 	for {
 		msg, err := readMessage(ctx, conn)

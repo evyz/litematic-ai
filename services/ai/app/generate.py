@@ -8,7 +8,7 @@ from pathlib import Path
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
 
-from .llm import Model
+from .llm import MAX_TOKENS, Model
 
 log = logging.getLogger(__name__)
 
@@ -103,14 +103,26 @@ def find_problem(text: str) -> tuple[dict | None, str]:
     return plan, ""
 
 
-async def generate(model: Model, prompt: str, previous: dict | None) -> Result:
+async def generate(model: Model, prompt: str, previous: dict | None,
+                   budget: int | None = None, result: Result | None = None) -> Result:
     messages = build_messages(prompt, previous)
-    result = Result()
+    result = result or Result()
     for attempt in range(1, MAX_ATTEMPTS + 1):
-        answer = await model.complete(messages, MODEL_SCHEMA)
+        estimate = 0
+        limit = MAX_TOKENS
+        if budget is not None:
+            # Include examples, chat history, correction text and chat template overhead.
+            estimate = (len(json.dumps(messages, ensure_ascii=False).encode()) + 2) // 3 + 256
+            remaining = budget - result.input_tokens - result.output_tokens
+            limit = min(limit, remaining - estimate)
+            if limit <= 0:
+                result.error = "Not enough tokens"
+                return result
+        answer = await model.complete(messages, MODEL_SCHEMA, max_tokens=limit)
         result.attempts = attempt
-        result.input_tokens += answer.input_tokens
-        result.output_tokens += answer.output_tokens
+        # Missing usage must not let retries reuse the entire reservation.
+        result.input_tokens += answer.input_tokens or estimate
+        result.output_tokens += answer.output_tokens or (len(answer.text.encode()) + 2) // 3
         if answer.complete:
             result.plan, problem = find_problem(answer.text)
             if result.plan:

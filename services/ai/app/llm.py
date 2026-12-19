@@ -40,11 +40,11 @@ class Model:
         except (httpx.HTTPError, ValueError, KeyError, TypeError):
             return False
 
-    async def complete(self, messages: list[dict], schema: dict) -> Answer:
+    async def complete(self, messages: list[dict], schema: dict, max_tokens: int = MAX_TOKENS) -> Answer:
         body = {
             "model": self.name,
             "messages": messages,
-            "max_tokens": MAX_TOKENS,
+            "max_tokens": max_tokens,
             "temperature": 0.6,
             "response_format": {"type": "json_schema", "json_schema": {"name": "plan", "schema": schema}},
         }

@@ -9,6 +9,7 @@ Work in progress: v0.6, the first version with AI. See the [plan](docs/plan.md) 
 ```
 apps/web      Vite, React, Three.js: projects and the 3D viewer
 services/api  Go: HTTP API, .litematic import, chunk streaming
+services/payments  Go test checkout for local development
 services/ai   Python: asks the model for a build plan, evals
 contracts/    build plan format and fixtures shared by the services
 mocks/        sample .litematic files
@@ -47,6 +48,33 @@ docker compose exec ollama ollama pull qwen3.5:9b
 ```
 
 While the model is off, requests wait in the queue.
+
+### Token wallet
+
+New accounts start at zero. In **AI chats**, click the token balance and choose **Top up**.
+The local test page opens in a new tab at http://127.0.0.1:8090 and accepts 1 to 10,000,000
+tokens. No money changes hands. If confirmation fails, resubmit the same amount on the same page.
+The menu shows available and reserved tokens and the latest 50 transactions.
+
+Mock payments default to off. The root `.env.example` enables them for local development only.
+Never enable them on a public server. For an existing local installation add `PAYMENTS_MOCK=true`,
+a shared nonempty `PAYMENTS_SECRET` and optionally `PAYMENTS_PORT=8090` to the root `.env`.
+Recreate the API and payments containers after changing settings. With the mock off both payment
+routes are absent. There is no real payment provider.
+
+Each new request needs at least 3,000 available tokens (HTTP 402 otherwise) and reserves up to
+12,000. The worker shares that budget across attempts, including rejected answers. Before each
+call it estimates one input token per three UTF-8 bytes of serialized messages plus 256 tokens
+for overhead, then limits output to the remaining budget or 6,000, whichever is smaller.
+Tokenization and chat templates vary by provider. The estimate can reject a request early or
+underestimate input. Use a provider that returns prompt and completion usage. Missing usage falls back to estimated input and output counts. A successful
+plan costs at most the reservation. Failure, cancellation and timeout release it without charge.
+For **Not enough tokens**, top up and select **Try again** in the chat.
+
+Run the integration test against a disposable Postgres database with schema creation privileges.
+Set PGHOST, PGPORT, PGUSER, PGPASSWORD and PGDATABASE, then run
+`cd services/api && WALLET_TEST=1 go test -count=1 -v ./internal/api -run Wallet`.
+The test creates and drops its own schema.
 
 ### Evals
 
@@ -89,7 +117,13 @@ anything to fix one of its requests, or the number stops meaning anything.
 | POST | `/api/maps/{id}/place` | put a build on the map: `{"generation", "at", "rotation"}` |
 | GET | `/ws` | WebSocket with chunks around the camera |
 
-Everything except login needs `Authorization: Bearer <token>`. In the WebSocket the client first sends
+Mock checkout uses authenticated POST /api/wallet/payments to return a URL. The checkout posts
+JSON with paymentId and tokens to POST /api/payments/webhook with the hex HMAC-SHA256 of the raw
+body in X-Signature. Same amount retries return 204, conflicting amounts 409 and bad signatures 401.
+GET /api/wallet returns balance, reserved, entries and topUpEnabled. A private wallet event asks
+all connections of the owner to fetch it again, including on reconnect.
+
+Everything except login and the signed webhook needs `Authorization: Bearer <token>`. In the WebSocket the client first sends
 `{"type": "auth", "token"}`, then `{"type": "camera.chunk", "mapId", "cx", "cz", "radius"}` each time
 the camera enters another chunk.
 

@@ -3,12 +3,14 @@ import {
   cancelGeneration, continueChat, createChat, getChat, getQueue, listChats, reorderQueue,
   type Chat, type ChatDetails, type Queue,
 } from '@/lib/api'
+import { useWallet } from '../wallet/wallet'
 import type { World } from '@/world/world'
 
 export type Chats = ReturnType<typeof useChats>
 
 /** Chats of one project and the user's requests in all projects. The server tells when to ask again. */
 export function useChats(world: World | null, mapId: string) {
+  const wallet = useWallet(world)
   const [chats, setChats] = useState<Chat[] | null>(null)
   const [queue, setQueue] = useState<Queue>({ online: true, jobs: [] })
   const [openId, setOpenId] = useState<string | null>(null)
@@ -86,5 +88,5 @@ export function useChats(world: World | null, mapId: string) {
     void run(() => reorderQueue(ids))
   }
 
-  return { chats, queue, openId, open, error, sending, select, send, cancel, move }
+  return { wallet, chats, queue, openId, open, error, sending, select, send, cancel, move }
 }

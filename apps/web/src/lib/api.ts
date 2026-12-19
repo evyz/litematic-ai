@@ -181,8 +181,25 @@ export const getQueue = () => request<Queue>('/queue')
 export const reorderQueue = (ids: string[]) =>
   request<void>('/queue', { method: 'PUT', body: JSON.stringify({ ids }) })
 
-export const getBuild = (id: string, rotation: number) =>
-  request<BuildPreview>(`/generations/${id}/blocks?rotation=${rotation}`)
+export const getBuild = (id: string, rotation: number, signal?: AbortSignal) =>
+  request<BuildPreview>(`/generations/${id}/blocks?rotation=${rotation}`, { signal })
 
 export const placeBuild = (mapId: string, generation: string, at: [number, number, number], rotation: number) =>
   post<{ changed: number }>(`${mapPath(mapId)}/place`, { generation, at, rotation })
+
+export interface Wallet {
+  balance: number
+  reserved: number
+  topUpEnabled: boolean
+  name: string
+  added: number
+  spent: number
+  hasMore: boolean
+  entries: { id: string; prompt?: string; project?: string; inputTokens: number; outputTokens: number; kind: 'topup' | 'generation'; tokens: number; balanceAfter: number; createdAt: string }[]
+}
+
+export const getWallet = (before?: string) => request<Wallet>(before ? '/wallet?before=' + before : '/wallet')
+export const createPayment = () => post<{ url: string }>('/wallet/payments')
+
+export const getSpending = (zone: string, signal: AbortSignal) =>
+  request<{ day: string; tokens: number }[]>('/wallet/spending?zone=' + encodeURIComponent(zone), { signal })
