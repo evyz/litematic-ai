@@ -1,0 +1,23 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Build output and dependencies
+node_modules/
+dist/
+bin/
+*.exe
+*.tsbuildinfo
+
+# Python
+__pycache__/
+.venv/
+
+# Logs, OS, IDE
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.claude/settings.local.json

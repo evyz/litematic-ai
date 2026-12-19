@@ -1,0 +1,64 @@
+import { useEffect, useState } from 'react'
+import { BoxIcon, LogOutIcon } from 'lucide-react'
+import { Link } from 'react-router'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
+import { NewProjectDialog } from '@/features/new-project-dialog'
+import { listMaps, logout, type MapSummary } from '@/lib/api'
+
+const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' })
+
+export function ProjectsPage() {
+  const [maps, setMaps] = useState<MapSummary[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const abort = new AbortController()
+    listMaps(abort.signal).then(setMaps, (e: Error) => {
+      if (!abort.signal.aborted) setError(e.message)
+    })
+    return () => abort.abort()
+  }, [])
+
+  return (
+    <main className="mx-auto w-full max-w-5xl p-4 sm:p-8">
+      <header className="mb-8 flex items-center gap-2">
+        <h1 className="mr-auto text-2xl font-semibold">Projects</h1>
+        <NewProjectDialog />
+        <Button variant="ghost" size="icon" aria-label="Log out" title="Log out" onClick={logout}>
+          <LogOutIcon />
+        </Button>
+      </header>
+
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      {maps?.length === 0 && (
+        <div className="grid justify-items-center gap-2 rounded-xl border border-dashed py-20 text-center">
+          <BoxIcon className="size-8 text-muted-foreground" />
+          <p className="font-medium">No projects yet</p>
+          <p className="text-sm text-muted-foreground">Create one from a .litematic file.</p>
+        </div>
+      )}
+      <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {!maps && !error && [1, 2, 3].map((i) => <Skeleton key={i} className="h-24 rounded-xl" />)}
+        {maps?.map((map) => (
+          <li key={map.id}>
+            <Link to={`/projects/${map.id}`} className="block rounded-xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+              <Card className="transition-colors hover:bg-accent">
+                <CardHeader>
+                  <CardTitle className="truncate" title={map.name}>{map.name}</CardTitle>
+                  <CardDescription>{dateFormat.format(new Date(map.createdAt))}</CardDescription>
+                </CardHeader>
+              </Card>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </main>
+  )
+}

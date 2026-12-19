@@ -1,0 +1,167 @@
+import { useEffect, useRef, useState } from 'react'
+import { cn } from 'cn'
+import { ArrowLeftIcon, MousePointer2Icon, PanelRightIcon } from 'lucide-react'
+import { Link, useParams } from 'react-router'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { DebugWindow } from '@/features/debug-window'
+import { Sidebar } from '@/features/editor/sidebar'
+import { Toolbar } from '@/features/editor/toolbar'
+import { useEditor, type Editor } from '@/features/editor/use-editor'
+import { loadSettings, saveSettings, SettingsPopover } from '@/features/viewer-settings'
+import { getMap, getToken, logout, type MapDetails } from '@/lib/api'
+import type { ConnectionStatus } from '@/world/events'
+import { World } from '@/world/world'
+
+export default function ViewerPage() {
+  const { id } = useParams()
+  const [map, setMap] = useState<MapDetails | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const abort = new AbortController()
+    getMap(id!, abort.signal).then(setMap, (e: Error) => {
+      if (!abort.signal.aborted) setError(e.message)
+    })
+    return () => abort.abort()
+  }, [id])
+
+  if (map && !error) return <Viewer key={map.id} map={map} onError={setError} />
+  return (
+    <main className="mx-auto grid min-h-dvh max-w-sm content-center gap-4 p-4">
+      {error ? (
+        <>
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+          <Button asChild variant="outline"><Link to="/">Back to projects</Link></Button>
+        </>
+      ) : (
+        <p className="text-center text-muted-foreground">Opening the project…</p>
+      )}
+    </main>
+  )
+}
+
+const panel = 'rounded-lg border bg-background/85 backdrop-blur-sm'
+
+function Viewer({ map, onError }: { map: MapDetails; onError: (message: string) => void }) {
+  const container = useRef<HTMLDivElement>(null)
+  const [world, setWorld] = useState<World | null>(null)
+  const [locked, setLocked] = useState(false)
+  const [settings, setSettings] = useState(loadSettings)
+  const [sidebar, setSidebar] = useState(() => innerWidth >= 768)
+  const editor = useEditor(world, map.id)
+
+  useEffect(() => {
+    let world: World
+    try {
+      world = new World({
+        container: container.current!,
+        map,
+        token: getToken() ?? '',
+        settings: loadSettings(),
+      })
+    } catch (e) {
+      console.error(e)
+      onError('Cannot start the 3D view. Check that WebGL is enabled in the browser.')
+      return
+    }
+    world.subscribe('pointer_lock', setLocked)
+    world.subscribe('error', (code, message) => (code === 'unauthorized' ? logout() : onError(message)))
+    setWorld(world)
+    return () => {
+      world.dispose()
+      setWorld(null)
+    }
+  }, [map, onError])
+
+  useEffect(() => {
+    saveSettings(settings)
+    world?.configure(settings)
+  }, [world, settings])
+
+  useEffect(() => {
+    const toggleDebug = (e: KeyboardEvent) => {
+      if (e.code !== 'F3') return
+      e.preventDefault() // the browser opens its search
+      if (!e.repeat) setSettings((old) => ({ ...old, debug: !old.debug }))
+    }
+    window.addEventListener('keydown', toggleDebug)
+    return () => window.removeEventListener('keydown', toggleDebug)
+  }, [])
+
+  return (
+    <main className="relative h-dvh overflow-hidden select-none">
+      <div ref={container} className="absolute inset-0" />
+      {locked && <Crosshair />}
+      {world && (
+        <div className="pointer-events-none absolute inset-0 flex flex-col justify-between gap-2 p-3 *:pointer-events-none">
+          <div className={cn('flex items-start gap-2 *:pointer-events-auto', locked && 'invisible')}>
+            <div className={cn(panel, 'mr-auto flex min-w-0 items-center gap-1 p-1 pr-3')}>
+              <Button asChild variant="ghost" size="icon" aria-label="Back to projects">
+                <Link to="/"><ArrowLeftIcon /></Link>
+              </Button>
+              <h1 className="truncate text-sm font-medium">{map.name}</h1>
+            </div>
+            <Button
+              variant="outline" size="icon" aria-label="Editor panel" aria-pressed={sidebar}
+              className="bg-background/85 dark:bg-background/85" onClick={() => setSidebar(!sidebar)}
+            >
+              <PanelRightIcon />
+            </Button>
+            <SettingsPopover settings={settings} onChange={setSettings} />
+          </div>
+          <div className="relative min-h-0 flex-1">
+            {settings.debug && <DebugWindow world={world} />}
+            {/* Only hidden, so that the rules stay after flying around. */}
+            <div className={cn('pointer-events-auto absolute top-0 right-0 flex max-h-full max-w-full', (locked || !sidebar) && 'hidden')}>
+              <Sidebar editor={editor} mapName={map.name} />
+            </div>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <Info world={world} message={editor.message} />
+            <div className="pointer-events-auto ml-auto"><Toolbar editor={editor} /></div>
+            <div className={cn('pointer-events-auto', locked && 'invisible')}>
+              <Button onClick={() => world.lockPointer()} title="WASD, Space and Shift to fly, Esc to exit">
+                <MousePointer2Icon /> Fly
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </main>
+  )
+}
+
+/** Separate from the viewer, so that looking around redraws only this panel. */
+function Info({ world, message }: { world: World; message: Editor['message'] }) {
+  const [target, setTarget] = useState<string | null>(null)
+  const [status, setStatus] = useState<ConnectionStatus>('connecting')
+
+  useEffect(() => {
+    const unsubscribe = [
+      world.subscribe('target', setTarget),
+      world.subscribe('connection', setStatus),
+    ]
+    return () => unsubscribe.forEach((stop) => stop())
+  }, [world])
+
+  return (
+    <div className={cn(panel, 'grid max-w-full gap-0.5 px-3 py-2 text-xs tabular-nums')}>
+      {status === 'offline' && <p className="text-destructive">Connection lost, reconnecting…</p>}
+      {message && <p role="status" className={cn(message.error && 'text-destructive')}>{message.text}</p>}
+      {target && <p className="font-medium break-all">{target}</p>}
+      <p className="text-muted-foreground">Drag to look, WASD to move, Space and Shift for height</p>
+    </div>
+  )
+}
+
+function Crosshair() {
+  return (
+    <div className="pointer-events-none absolute top-1/2 left-1/2 size-5 -translate-1/2 mix-blend-difference">
+      <div className="absolute top-0 left-1/2 h-full w-0.5 -translate-x-1/2 bg-white" />
+      <div className="absolute top-1/2 left-0 h-0.5 w-full -translate-y-1/2 bg-white" />
+    </div>
+  )
+}

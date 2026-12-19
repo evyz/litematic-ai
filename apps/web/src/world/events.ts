@@ -1,0 +1,35 @@
+export type ConnectionStatus = 'connecting' | 'online' | 'offline'
+
+interface WorldEventMap {
+  /** Key of the block under the cursor. */
+  target: [key: string | null]
+  pointer_lock: [locked: boolean]
+  connection: [status: ConnectionStatus]
+  /** Blocks were changed, maybe in another tab. */
+  edited: []
+  error: [code: string, message: string]
+}
+
+// subscribe and emit check the types, the storage itself does not need to.
+type Callback = (...args: any[]) => void
+
+export class Events {
+  private readonly subscriptions = new Map<keyof WorldEventMap, Set<Callback>>()
+  private readonly last = new Map<keyof WorldEventMap, unknown[]>()
+
+  /** Calls back right away if the event has already happened. Returns the unsubscribe function. */
+  subscribe = <K extends keyof WorldEventMap>(event: K, callback: (...args: WorldEventMap[K]) => void) => {
+    const callbacks = this.subscriptions.get(event) ?? new Set()
+    this.subscriptions.set(event, callbacks.add(callback))
+    const last = this.last.get(event)
+    if (last) callback(...(last as WorldEventMap[K]))
+    return () => {
+      callbacks.delete(callback)
+    }
+  }
+
+  emit<K extends keyof WorldEventMap>(event: K, ...args: WorldEventMap[K]) {
+    this.last.set(event, args)
+    this.subscriptions.get(event)?.forEach((callback) => callback(...args))
+  }
+}

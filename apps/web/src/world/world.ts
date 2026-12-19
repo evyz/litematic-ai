@@ -1,0 +1,396 @@
+import * as THREE from 'three'
+import type { MapDetails } from '@/lib/api'
+import { blockIndex, chunkKey, shouldKeep, type Chunk } from './chunks'
+import { Events } from './events'
+import { KeyboardAdapter } from './input/keyboard'
+import { PointerAdapter } from './input/pointer'
+import { InputState } from './input/state'
+import { compilePalette, type TextureRequest } from './mesher/compile'
+import type { MeshData } from './mesher/mesh'
+import type { FromWorker, ToWorker } from './mesher/worker'
+import { raycast, type Hit } from './raycast'
+import { createMaterials } from './render/materials'
+import { createTextureArray } from './render/textures'
+import { SelectionBox, type Box } from './selection'
+import { ChunkSocket } from './socket'
+
+export interface WorldSettings {
+  /** Blocks per second. */
+  speed: number
+  /** Chunks around the camera. */
+  radius: number
+  /** 10 is the default feeling. */
+  sensitivity: number
+  /** Vertical field of view in degrees. */
+  fov: number
+}
+
+export interface DebugInfo {
+  fps: number
+  position: [number, number, number]
+  chunk: [number, number, number]
+  facing: string
+  yaw: number
+  pitch: number
+  sections: number
+  drawCalls: number
+  triangles: number
+  geometries: number
+}
+
+interface Config {
+  container: HTMLElement
+  map: MapDetails
+  token: string
+  settings: WorldSettings
+}
+
+interface LoadedChunk extends Chunk {
+  meshes: THREE.Mesh[]
+}
+
+type LayerKind = 'solid' | 'translucent'
+
+const RADIANS_PER_PIXEL = 0.00025 // at sensitivity 1
+const TARGET_DISTANCE = 100
+const MAX_PITCH = Math.PI / 2 - 0.01
+
+/** The 3D world. It knows nothing about React: the interface listens to its events. */
+export class World {
+  /** A click on a block, not a drag. One handler is enough, and missed clicks must not be replayed. */
+  onClick: ((hit: Hit) => void) | null = null
+
+  private settings: WorldSettings
+  private readonly container: HTMLElement
+  private palette: string[] = []
+  private readonly events = new Events()
+  private readonly input = new InputState()
+  private readonly scene = new THREE.Scene()
+  private readonly camera = new THREE.PerspectiveCamera(70, 1, 0.1, 4000)
+  private readonly renderer: THREE.WebGLRenderer
+  private readonly keyboard: KeyboardAdapter
+  private readonly pointer: PointerAdapter
+  private readonly resizeObserver: ResizeObserver
+  private readonly worker: Worker
+  private readonly socket: ChunkSocket
+  private readonly outline: THREE.LineSegments<THREE.EdgesGeometry, THREE.LineBasicMaterial>
+  private readonly selection = new SelectionBox()
+  private readonly chunks = new Map<string, LoadedChunk>()
+  private textures: THREE.DataArrayTexture | null = null
+  private materials: Record<LayerKind, THREE.ShaderMaterial> | null = null
+
+  private yaw = 0
+  private pitch = 0
+  private lastFrame = 0
+  private fps = { value: 0, frames: 0, since: 0 }
+  private lastPosition = ''
+  private lastTarget: string | null = null
+  private cameraChunk: { cx: number; cz: number } | null = null
+  private disposed = false
+
+  constructor({ container, map, token, settings }: Config) {
+    this.container = container
+    this.settings = settings
+    this.camera.fov = settings.fov
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+    const canvas = this.renderer.domElement
+    canvas.className = 'block size-full touch-none'
+    container.append(canvas)
+    this.resizeObserver = new ResizeObserver(() => this.resize())
+    this.resizeObserver.observe(container)
+    this.resize()
+
+    this.scene.background = new THREE.Color('#8fb7e3')
+    this.outline = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004)),
+      new THREE.LineBasicMaterial({ color: '#000000' }),
+    )
+    this.outline.visible = false
+    this.scene.add(this.outline, this.selection.object)
+
+    this.keyboard = new KeyboardAdapter(this.input)
+    this.pointer = new PointerAdapter(
+      canvas, this.input,
+      (locked) => this.events.emit('pointer_lock', locked),
+      () => {
+        const hit = this.pick()
+        if (hit) this.onClick?.(hit)
+      },
+    )
+
+    this.worker = new Worker(new URL('./mesher/worker.ts', import.meta.url), { type: 'module' })
+    this.worker.onmessage = ({ data }: MessageEvent<FromWorker>) => this.showMesh(data)
+    this.setPalette(map.palette)
+
+    this.placeCamera(map)
+    this.socket = new ChunkSocket(map.id, token, {
+      onChunk: (chunk) => this.loadChunk(chunk),
+      onPalette: (palette) => this.setPalette(palette),
+      onEdited: () => this.events.emit('edited'),
+      onStatus: (status) => {
+        // Sections could become empty while we were offline, and the server does not send empty ones.
+        if (status === 'online') this.unloadAll()
+        this.events.emit('connection', status)
+      },
+      onError: (code, message) => this.events.emit('error', code, message),
+    })
+    this.renderer.setAnimationLoop(this.tick)
+  }
+
+  subscribe = this.events.subscribe
+
+  lockPointer() {
+    void this.pointer.lock()
+  }
+
+  showSelection(box: Box | null) {
+    this.selection.show(box)
+  }
+
+  configure(settings: WorldSettings) {
+    const old = this.settings
+    this.settings = settings
+    if (settings.fov !== old.fov) {
+      this.camera.fov = settings.fov
+      this.camera.updateProjectionMatrix()
+    }
+    if (settings.radius !== old.radius && this.cameraChunk) {
+      this.enterChunk(this.cameraChunk.cx, this.cameraChunk.cz)
+    }
+  }
+
+  debugInfo(): DebugInfo {
+    const { x, y, z } = this.camera.position
+    // Yaw grows counter-clockwise and 0 looks north.
+    const turns = THREE.MathUtils.euclideanModulo(Math.round(-this.yaw / (Math.PI / 2)), 4)
+    const yaw = THREE.MathUtils.euclideanModulo(Math.round(THREE.MathUtils.radToDeg(-this.yaw)), 360)
+    const { render, memory } = this.renderer.info
+    return {
+      fps: this.fps.value,
+      position: [x, y, z],
+      chunk: [Math.floor(x / 16), Math.floor(y / 16), Math.floor(z / 16)],
+      facing: ['north', 'east', 'south', 'west'][turns]!,
+      yaw,
+      pitch: Math.round(THREE.MathUtils.radToDeg(this.pitch)),
+      sections: this.chunks.size,
+      drawCalls: render.calls,
+      triangles: render.triangles,
+      geometries: memory.geometries,
+    }
+  }
+
+  dispose() {
+    this.disposed = true
+    this.renderer.setAnimationLoop(null)
+    this.socket.close()
+    this.worker.terminate()
+    this.keyboard.destroy()
+    this.pointer.destroy()
+    this.resizeObserver.disconnect()
+    for (const chunk of this.chunks.values()) this.removeMeshes(chunk)
+    this.chunks.clear()
+    this.selection.dispose()
+    this.outline.geometry.dispose()
+    this.outline.material.dispose()
+    this.textures?.dispose()
+    this.materials?.solid.dispose()
+    this.materials?.translucent.dispose()
+    this.renderer.dispose()
+    // Browsers keep only a few WebGL contexts, so free this one right away.
+    this.renderer.forceContextLoss()
+    this.renderer.domElement.remove()
+  }
+
+  private post(message: ToWorker) {
+    this.worker.postMessage(message)
+  }
+
+  /** New blocks only go to the end of the palette, so existing meshes stay valid. */
+  private setPalette(palette: string[]) {
+    if (palette.length <= this.palette.length) return
+    this.palette = palette
+    const { blocks, textures } = compilePalette(palette)
+    this.post({ type: 'palette', blocks })
+    void this.loadTextures(textures)
+  }
+
+  private async loadTextures(requests: TextureRequest[]) {
+    const textures = await createTextureArray(requests)
+    // A longer palette may have come, and its textures may already be here.
+    if (this.disposed || (this.textures && this.textures.image.depth > textures.image.depth)) {
+      textures.dispose()
+      return
+    }
+    this.textures?.dispose()
+    this.textures = textures
+    if (this.materials) {
+      for (const material of Object.values(this.materials)) material.uniforms.blocks!.value = textures
+      return
+    }
+    this.materials = createMaterials(textures)
+    // Some meshes may have arrived before the textures.
+    for (const { meshes } of this.chunks.values()) {
+      for (const mesh of meshes) mesh.material = this.materials[mesh.userData.kind as LayerKind]
+    }
+  }
+
+  private resize() {
+    const { clientWidth: width, clientHeight: height } = this.container
+    if (!width || !height) return
+    this.renderer.setSize(width, height, false)
+    this.camera.aspect = width / height
+    this.camera.updateProjectionMatrix()
+  }
+
+  /** Starts above the non-empty column closest to the middle of the build. */
+  private placeCamera({ columns }: MapDetails) {
+    if (!columns.length) return
+    const middle = (values: number[]) => (Math.min(...values) + Math.max(...values)) / 2
+    const x = middle(columns.map((c) => c.cx))
+    const z = middle(columns.map((c) => c.cz))
+    const distance = (c: { cx: number; cz: number }) => (c.cx - x) ** 2 + (c.cz - z) ** 2
+    const start = columns.reduce((best, c) => (distance(c) < distance(best) ? c : best))
+    this.camera.position.set(start.cx * 16 + 8, start.maxCy * 16 + 24, start.cz * 16 + 15)
+    this.pitch = -0.9
+  }
+
+  private loadChunk(chunk: Chunk) {
+    // It may have been sent before the server learned that the camera moved away.
+    if (!this.cameraChunk || !shouldKeep(chunk.pos, this.cameraChunk, this.settings.radius)) return
+    const key = chunkKey(chunk.pos)
+    if (chunk.data.every((id) => id === 0)) {
+      const old = this.chunks.get(key)
+      if (old) this.unload(key, old)
+      return
+    }
+    this.chunks.set(key, { ...chunk, meshes: this.chunks.get(key)?.meshes ?? [] })
+    this.post({ type: 'load', ...chunk })
+  }
+
+  private unload(key: string, chunk: LoadedChunk) {
+    this.removeMeshes(chunk)
+    this.chunks.delete(key)
+    this.post({ type: 'unload', pos: chunk.pos })
+  }
+
+  private unloadAll() {
+    for (const [key, chunk] of this.chunks) this.unload(key, chunk)
+  }
+
+  private removeMeshes(chunk: LoadedChunk) {
+    for (const mesh of chunk.meshes) {
+      this.scene.remove(mesh)
+      mesh.geometry.dispose()
+    }
+    chunk.meshes = []
+  }
+
+  private showMesh({ pos, mesh }: FromWorker) {
+    const chunk = this.chunks.get(chunkKey(pos))
+    if (!chunk) return // unloaded while the worker was busy
+    this.removeMeshes(chunk)
+    for (const kind of ['solid', 'translucent'] as const) {
+      const data = mesh[kind]
+      if (!data) continue
+      const object = new THREE.Mesh(createGeometry(data), this.materials?.[kind])
+      object.userData.kind = kind
+      object.position.set(pos.cx * 16, pos.cy * 16, pos.cz * 16)
+      object.scale.setScalar(1 / 16) // vertices are in 1/16 of a block
+      object.updateMatrix()
+      object.matrixAutoUpdate = false
+      this.scene.add(object)
+      chunk.meshes.push(object)
+    }
+  }
+
+  private tick = (time: number) => {
+    // After a pause, such as a hidden tab, the camera must not jump.
+    const delta = Math.min((time - this.lastFrame) / 1000, 0.1)
+    this.lastFrame = time
+    this.countFrame(time)
+    this.moveCamera(delta)
+    this.updateTarget()
+    if (this.materials) this.renderer.render(this.scene, this.camera)
+  }
+
+  private countFrame(time: number) {
+    this.fps.frames++
+    const elapsed = time - this.fps.since
+    if (elapsed < 500) return
+    this.fps = { value: Math.round((this.fps.frames * 1000) / elapsed), frames: 0, since: time }
+  }
+
+  private moveCamera(delta: number) {
+    const { look, move } = this.input
+    const sensitivity = this.settings.sensitivity * RADIANS_PER_PIXEL
+    this.yaw -= look.x * sensitivity
+    this.pitch = THREE.MathUtils.clamp(this.pitch - look.y * sensitivity, -MAX_PITCH, MAX_PITCH)
+    look.x = look.y = 0
+    this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ')
+
+    // Forward ignores the pitch: looking down does not make the camera sink.
+    const direction = new THREE.Vector3(move.x, 0, -move.z).normalize()
+    direction.applyAxisAngle(THREE.Object3D.DEFAULT_UP, this.yaw).setY(move.y)
+    this.camera.position.addScaledVector(direction, this.settings.speed * delta)
+    this.camera.updateMatrixWorld()
+
+    const x = Math.floor(this.camera.position.x)
+    const y = Math.floor(this.camera.position.y)
+    const z = Math.floor(this.camera.position.z)
+    const position = `${x},${y},${z}`
+    if (position === this.lastPosition) return
+    this.lastPosition = position
+    const cx = x >> 4
+    const cz = z >> 4
+    if (cx !== this.cameraChunk?.cx || cz !== this.cameraChunk.cz) this.enterChunk(cx, cz)
+  }
+
+  private enterChunk(cx: number, cz: number) {
+    this.cameraChunk = { cx, cz }
+    for (const [key, chunk] of this.chunks) {
+      if (shouldKeep(chunk.pos, this.cameraChunk, this.settings.radius)) continue
+      this.unload(key, chunk)
+    }
+    this.socket.moveTo({ cx, cz, radius: this.settings.radius })
+  }
+
+  private blockAt(x: number, y: number, z: number): number {
+    const chunk = this.chunks.get(chunkKey({ cx: x >> 4, cy: y >> 4, cz: z >> 4 }))
+    return chunk ? chunk.data[blockIndex(x, y, z)]! : 0
+  }
+
+  /** The block under the cursor, or in the middle of the screen while the pointer is locked. */
+  private pick(): Hit | null {
+    const { pointer } = this.input
+    if (!pointer) return null
+    const direction = new THREE.Vector3(pointer.x, pointer.y, 0.5)
+      .unproject(this.camera).sub(this.camera.position).normalize()
+    return raycast(
+      this.camera.position.toArray(), direction.toArray(), TARGET_DISTANCE,
+      (x, y, z) => this.blockAt(x, y, z) !== 0,
+    )
+  }
+
+  private updateTarget() {
+    const hit = this.pick()?.block ?? null
+    this.outline.visible = hit !== null
+    if (hit) this.outline.position.set(hit[0] + 0.5, hit[1] + 0.5, hit[2] + 0.5)
+    const key = hit ? (this.palette[this.blockAt(...hit)] ?? null) : null
+    if (key !== this.lastTarget) {
+      this.lastTarget = key
+      this.events.emit('target', key)
+    }
+  }
+}
+
+function createGeometry({ position, tex, index }: MeshData): THREE.BufferGeometry {
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.BufferAttribute(position, 4))
+  geometry.setAttribute('tex', new THREE.BufferAttribute(tex, 4))
+  geometry.setIndex(new THREE.BufferAttribute(index, 1))
+  // The whole section, so there is no need to scan the vertices.
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(128, 128, 128), 222)
+  return geometry
+}
