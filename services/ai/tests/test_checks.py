@@ -100,6 +100,8 @@ class Checks(unittest.TestCase):
     def test_bridge(self):
         arch = [((0, 0, 0), (1, 2, 2), "stone"), ((9, 0, 0), (10, 2, 2), "stone"), ((2, 3, 0), (8, 3, 2), "stone")]
         self.assertFails("bridge", arch)
+        river = [((-4, 0, -6), (14, 0, 9), "water"), *arch]
+        self.assertFails("bridge", [tuple((x + 4, y, z + 6) for x, y, z in part[:2]) + part[2:] for part in river])
         self.assertFails("bridge", [((0, 0, 0), (10, 2, 2), "stone")], "open below")
         self.assertFails("bridge", [*arch, ((5, 3, 0), (5, 3, 2), None)], "can be crossed", "open below")
 

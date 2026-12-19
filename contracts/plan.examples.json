@@ -20,6 +20,16 @@
     }
   },
   {
+    "prompt": "сторожевая башня из песчаника и мостик к ней",
+    "plan": {
+      "name": "Watchtower with a bridge",
+      "parts": [
+        {"type": "tower", "at": [19, 0, 5], "shape": "square", "radius": 4, "height": 20, "facing": "west", "walls": "sandstone", "trim": "smooth_sandstone", "top": "battlements", "roof": "smooth_sandstone", "door": "oak_door"},
+        {"type": "bridge", "at": [0, 0, 3], "along": "x", "length": 15, "width": 5, "height": 3, "block": "sandstone", "deck": "oak_planks", "rail": "oak_fence"}
+      ]
+    }
+  },
+  {
     "prompt": "каменные ворота",
     "plan": {
       "name": "Stone gate",

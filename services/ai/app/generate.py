@@ -31,7 +31,7 @@ Ready objects. Always use them for houses, trees, fountains, towers and bridges,
 - house: a complete house with a floor, walls, windows, a door, ceilings and a gable roof. at is the corner with the smallest x and z, at floor level. width goes along x, depth along z. floors is the number of storeys, 4 blocks each. The roof adds half of the shorter side to the height. facing is the side with the door. wing left or right makes an L-shaped corner house, it needs a width and a depth of at least 11. Nothing has to be added to it.
 - tree: at is the bottom of the trunk. shape is round (oak, birch), wide (cherry, acacia) or cone (spruce). height is the whole tree. trunkRadius 0 is one block thick, 1 is three blocks, 2 is five blocks. crownRadius is about a third of the height.
 - fountain: a round pool with smaller bowls above it, already full of water. at is the middle of the bottom. block is the main material, trim is for rims and the pillar.
-- tower: a tower with floors, windows, a door and a ladder. at is the middle of the bottom. height includes the roof and is at least 4 times the radius. top is pointed (a cone or a pyramid) or battlements (castles). trim is for the rows between floors.
+- tower: any round or square tower with floors, windows, a door and a ladder. at is the middle of the bottom. height includes the roof and is at least 4 times the radius. top is pointed (a cone or a pyramid) or battlements (castles). trim is for the rows between floors.
 - bridge: an arched bridge with rails. at is the corner with the smallest x and z. length goes along x or z, see along. height is the middle of the arch, about a quarter of the length. block is for the arch, deck is the road, a wooden bridge has planks in both.
 - ground: one flat layer of grass, paving or water around the other parts. Usually it is not needed. For a river use the block water.
 
@@ -39,7 +39,7 @@ Shapes for everything else:
 - box: filled between two opposite corners, both inclusive. hollow=true leaves only the walls, floor and ceiling.
 - line: from one point to another. radius 0 is one block thick, 1 is three blocks. Good for trunks, branches, beams and pillars.
 - sphere: radius is horizontal, radiusY is vertical. Good for tree crowns and domes.
-- cylinder: center is the middle of the bottom. topRadius differs from radius for cones and towers with a pointed top.
+- cylinder: center is the middle of the bottom. topRadius differs from radius for cones.
 - roof: only for buildings made of shapes. Gable roof over the rectangle between from and to, y is its lowest layer. Make it one block wider than the walls, right above them.
 - door: only for buildings made of shapes. at is the lower half. It replaces a wall block one block above the floor.
 

@@ -193,16 +193,20 @@ def level_area(build: Build, y: int) -> int:
 
 
 def bridge(build: Build) -> dict[str, bool]:
-    along = 0 if build.size[0] >= build.size[2] else 2
-    last = build.size[along] - 1
-    # Places to stand on: a block with two free blocks above. Water does not count.
+    # A river may be wider than the bridge, so water does not count.
     ground = {c for c in build.blocks if build.name(c) not in ("water", "lava")}
+    if not ground:
+        return {"long": False, "can be crossed": False, "open below": False}
+    ends = {axis: (min(c[axis] for c in ground), max(c[axis] for c in ground)) for axis in (0, 2)}
+    along = max(ends, key=lambda axis: ends[axis][1] - ends[axis][0])
+    first, last = ends[along]
+    # Places to stand on: a block with two free blocks above.
     stand = {c for c in ground if add(c, (0, 1, 0)) not in build.blocks and add(c, (0, 2, 0)) not in build.blocks}
     steps = [(x, y, z) for x, _, z in SIDES for y in (-1, 0, 1)]
-    crossings = [g for g in groups(stand, steps) if min(c[along] for c in g) <= 1 and max(c[along] for c in g) >= last - 1]
+    crossings = [g for g in groups(stand, steps) if min(c[along] for c in g) <= first + 1 and max(c[along] for c in g) >= last - 1]
     free_below = lambda c: any(build.name((c[0], y, c[2])) in ("air", "water") for y in range(c[1]))
     open_at = {c[along] for group in crossings for c in group if free_below(c)}
-    return {"long": last >= 7, "can be crossed": bool(crossings), "open below": len(open_at) >= 3}
+    return {"long": last - first >= 7, "can be crossed": bool(crossings), "open below": len(open_at) >= 3}
 
 
 def fountain(build: Build) -> dict[str, bool]:
