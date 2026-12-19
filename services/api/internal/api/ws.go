@@ -90,6 +90,17 @@ func (h *hub) mapChanged(mapID string, chunks []world.ChunkPos) {
 	}
 }
 
+// queueChanged only tells clients to ask for the queue again: places differ from user to user.
+func (h *hub) queueChanged() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, streams := range h.streams {
+		for c, ctx := range streams {
+			go c.write(ctx, websocket.MessageText, []byte(`{"type":"queue"}`))
+		}
+	}
+}
+
 // websocket streams chunks. Browsers cannot set headers on a WebSocket, and a token in the URL
 // would end up in logs, so the token comes in the first message.
 func (s *server) websocket(w http.ResponseWriter, r *http.Request) {

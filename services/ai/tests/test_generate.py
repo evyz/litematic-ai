@@ -1,0 +1,97 @@
+import json
+import unittest
+
+import httpx
+
+from app.generate import EXAMPLES, MAX_ATTEMPTS, find_problem, generate
+from app.llm import Model, ModelError, ModelUnavailable
+
+
+def fake_model(*answers, requests=None):
+    """Answers are texts, or (text, finish_reason), or an exception to raise."""
+    queue = list(answers)
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if requests is not None:
+            requests.append(json.loads(request.content))
+        answer = queue.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        if isinstance(answer, int):
+            return httpx.Response(answer, text="no")
+        text, reason = answer if isinstance(answer, tuple) else (answer, "stop")
+        return httpx.Response(200, json={
+            "choices": [{"message": {"content": text}, "finish_reason": reason}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+        })
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    return Model("http://model/v1/", "test", "", "none", client)
+
+
+EXAMPLE = EXAMPLES[0]["plan"]
+GOOD = json.dumps(EXAMPLE)
+
+
+class FindProblem(unittest.TestCase):
+    def test_examples_are_valid(self):
+        for example in EXAMPLES:
+            self.assertEqual(find_problem(json.dumps(example["plan"])), (example["plan"], ""))
+
+    def test_problems_name_the_part(self):
+        sphere = {"type": "sphere", "center": [0, 0, 0], "radius": 3, "radiusY": 3, "hollow": False, "block": "stone"}
+        cases = {
+            "not valid JSON": "oops",
+            "unknown type": json.dumps({"name": "a", "parts": [{"type": "pyramid"}]}),
+            "Part 2 (sphere), $.block": json.dumps({"name": "a", "parts": [sphere, sphere | {"block": "unobtainium"}]}),
+            "$.center[1]": json.dumps({"name": "a", "parts": [sphere | {"center": [0, -1, 0]}]}),
+            "$.parts": json.dumps({"name": "a", "parts": []}),
+            "$: ": json.dumps([1]),
+        }
+        for expected, text in cases.items():
+            with self.subTest(expected):
+                plan, problem = find_problem(text)
+                self.assertIsNone(plan)
+                self.assertIn(expected, problem)
+
+
+class Generate(unittest.IsolatedAsyncioTestCase):
+    async def test_repairs_a_bad_answer(self):
+        requests = []
+        result = await generate(fake_model("oops", ("{", "length"), GOOD, requests=requests), "cabin", None)
+        self.assertEqual((result.plan, result.error, result.attempts), (EXAMPLE, "", 3))
+        self.assertEqual((result.input_tokens, result.output_tokens), (30, 15))
+        self.assertIn("not valid JSON", requests[1]["messages"][-1]["content"])
+        self.assertIn("too long", requests[2]["messages"][-1]["content"])
+        self.assertNotIn("not valid JSON", requests[2]["messages"][-1]["content"])
+
+    async def test_gives_up(self):
+        result = await generate(fake_model(*["oops"] * MAX_ATTEMPTS), "cabin", None)
+        self.assertIsNone(result.plan)
+        self.assertTrue(result.error)
+
+    async def test_previous_plan_is_sent(self):
+        requests = []
+        previous = {"prompt": "cabin", "plan": EXAMPLE}
+        await generate(fake_model(GOOD, requests=requests), "make it taller", previous)
+        messages = requests[0]["messages"]
+        self.assertEqual([m["role"] for m in messages], ["system", *["user", "assistant"] * (len(EXAMPLES) + 1), "user"])
+        self.assertEqual(json.loads(messages[-2]["content"]), EXAMPLE)
+
+    async def test_server_errors(self):
+        with self.assertRaises(ModelUnavailable):
+            await generate(fake_model(httpx.ConnectError("off")), "cabin", None)
+        with self.assertRaises(ModelError):
+            await generate(fake_model(500), "cabin", None)
+
+    async def test_ready_needs_the_model(self):
+        def handle(_):
+            return httpx.Response(200, json={"data": [{"id": "test"}]})
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+        self.assertTrue(await Model("http://model", "test", "", "", client).ready())
+        self.assertFalse(await Model("http://model", "other", "", "", client).ready())
+
+
+if __name__ == "__main__":
+    unittest.main()

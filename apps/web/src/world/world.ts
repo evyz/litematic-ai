@@ -2,16 +2,17 @@ import * as THREE from 'three'
 import type { MapDetails } from '@/lib/api'
 import { blockIndex, chunkKey, shouldKeep, type Chunk } from './chunks'
 import { Events } from './events'
+import { Ghost, type BuildPreview } from './ghost'
 import { KeyboardAdapter } from './input/keyboard'
 import { PointerAdapter } from './input/pointer'
 import { InputState } from './input/state'
 import { compilePalette, type TextureRequest } from './mesher/compile'
-import type { MeshData } from './mesher/mesh'
 import type { FromWorker, ToWorker } from './mesher/worker'
 import { raycast, type Hit } from './raycast'
+import { createSectionMeshes, type LayerKind, type Materials } from './render/geometry'
 import { createMaterials } from './render/materials'
 import { createTextureArray } from './render/textures'
-import { SelectionBox, type Box } from './selection'
+import { SelectionBox, type Box, type Vec3 } from './selection'
 import { ChunkSocket } from './socket'
 
 export interface WorldSettings {
@@ -49,8 +50,6 @@ interface LoadedChunk extends Chunk {
   meshes: THREE.Mesh[]
 }
 
-type LayerKind = 'solid' | 'translucent'
-
 const RADIANS_PER_PIXEL = 0.00025 // at sensitivity 1
 const TARGET_DISTANCE = 100
 const MAX_PITCH = Math.PI / 2 - 0.01
@@ -75,9 +74,10 @@ export class World {
   private readonly socket: ChunkSocket
   private readonly outline: THREE.LineSegments<THREE.EdgesGeometry, THREE.LineBasicMaterial>
   private readonly selection = new SelectionBox()
+  private ghost: Ghost | null = null
   private readonly chunks = new Map<string, LoadedChunk>()
   private textures: THREE.DataArrayTexture | null = null
-  private materials: Record<LayerKind, THREE.ShaderMaterial> | null = null
+  private materials: Materials | null = null
 
   private yaw = 0
   private pitch = 0
@@ -129,6 +129,7 @@ export class World {
       onChunk: (chunk) => this.loadChunk(chunk),
       onPalette: (palette) => this.setPalette(palette),
       onEdited: () => this.events.emit('edited'),
+      onQueue: () => this.events.emit('queue'),
       onStatus: (status) => {
         // Sections could become empty while we were offline, and the server does not send empty ones.
         if (status === 'online') this.unloadAll()
@@ -147,6 +148,21 @@ export class World {
 
   showSelection(box: Box | null) {
     this.selection.show(box)
+  }
+
+  /** Shows a build that follows the cursor. */
+  showGhost(build: BuildPreview | null) {
+    if (this.ghost) {
+      this.scene.remove(this.ghost.object)
+      this.ghost.dispose()
+    }
+    this.ghost = build && new Ghost(build)
+    if (this.ghost) this.scene.add(this.ghost.object)
+  }
+
+  /** Where the ghost would be placed by a click on this cell. */
+  ghostCorner(cell: Vec3): Vec3 | null {
+    return this.ghost?.cornerAt(cell) ?? null
   }
 
   configure(settings: WorldSettings) {
@@ -191,6 +207,7 @@ export class World {
     this.resizeObserver.disconnect()
     for (const chunk of this.chunks.values()) this.removeMeshes(chunk)
     this.chunks.clear()
+    this.showGhost(null)
     this.selection.dispose()
     this.outline.geometry.dispose()
     this.outline.material.dispose()
@@ -291,18 +308,9 @@ export class World {
     const chunk = this.chunks.get(chunkKey(pos))
     if (!chunk) return // unloaded while the worker was busy
     this.removeMeshes(chunk)
-    for (const kind of ['solid', 'translucent'] as const) {
-      const data = mesh[kind]
-      if (!data) continue
-      const object = new THREE.Mesh(createGeometry(data), this.materials?.[kind])
-      object.userData.kind = kind
-      object.position.set(pos.cx * 16, pos.cy * 16, pos.cz * 16)
-      object.scale.setScalar(1 / 16) // vertices are in 1/16 of a block
-      object.updateMatrix()
-      object.matrixAutoUpdate = false
-      this.scene.add(object)
-      chunk.meshes.push(object)
-    }
+    const corner = new THREE.Vector3(pos.cx * 16, pos.cy * 16, pos.cz * 16)
+    chunk.meshes = createSectionMeshes(mesh, corner, this.materials)
+    if (chunk.meshes.length) this.scene.add(...chunk.meshes)
   }
 
   private tick = (time: number) => {
@@ -374,7 +382,9 @@ export class World {
   }
 
   private updateTarget() {
-    const hit = this.pick()?.block ?? null
+    const target = this.pick()
+    const hit = target?.block ?? null
+    this.ghost?.moveTo(target?.before ?? null)
     this.outline.visible = hit !== null
     if (hit) this.outline.position.set(hit[0] + 0.5, hit[1] + 0.5, hit[2] + 0.5)
     const key = hit ? (this.palette[this.blockAt(...hit)] ?? null) : null
@@ -383,14 +393,4 @@ export class World {
       this.events.emit('target', key)
     }
   }
-}
-
-function createGeometry({ position, tex, index }: MeshData): THREE.BufferGeometry {
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.BufferAttribute(position, 4))
-  geometry.setAttribute('tex', new THREE.BufferAttribute(tex, 4))
-  geometry.setIndex(new THREE.BufferAttribute(index, 1))
-  // The whole section, so there is no need to scan the vertices.
-  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(128, 128, 128), 222)
-  return geometry
 }

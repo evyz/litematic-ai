@@ -1,3 +1,5 @@
+import type { BuildPreview } from '@/world/ghost'
+
 export interface MapSummary {
   id: string
   name: string
@@ -53,7 +55,8 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  return (await send(path, init)).json() as Promise<T>
+  const response = await send(path, init)
+  return (response.status === 204 ? undefined : await response.json()) as T
 }
 
 const post = <T>(path: string, body?: unknown) =>
@@ -80,7 +83,7 @@ export const getBlocks = (id: string, signal: AbortSignal) =>
   request<BlockCount[]>(`${mapPath(id)}/blocks`, { signal })
 
 export interface EditRequest {
-  type: 'fill' | 'replace'
+  type: 'fill' | 'replace' | 'place'
   /** Opposite corners, both inclusive. */
   from: [number, number, number]
   to: [number, number, number]
@@ -88,6 +91,8 @@ export interface EditRequest {
   block?: string
   /** For replace. The first matching rule wins. */
   rules?: { from: string; to: string }[]
+  /** Only in the history: the name of a placed build. */
+  name?: string
 }
 
 export interface History {
@@ -125,3 +130,59 @@ export function createMap(name: string, file: File) {
   body.append('file', file)
   return request<MapSummary>('/maps', { method: 'POST', body })
 }
+
+export interface Chat {
+  id: string
+  title: string
+  updatedAt: string
+}
+
+export interface Generation {
+  id: string
+  prompt: string
+  status: 'queued' | 'running' | 'done' | 'failed' | 'canceled'
+  error: string
+  model: string
+  inputTokens: number
+  outputTokens: number
+  attempts: number
+  startedAt: string | null
+  finishedAt: string | null
+}
+
+export interface ChatDetails extends Chat {
+  generations: Generation[]
+}
+
+export interface Job {
+  id: string
+  chatId: string
+  mapId: string
+  mapName: string
+  prompt: string
+  status: 'queued' | 'running'
+  /** Requests of all users that go earlier. */
+  ahead: number
+}
+
+export interface Queue {
+  /** Whether the AI service and its model are running. */
+  online: boolean
+  /** Only the user's own requests, in the order they will run. */
+  jobs: Job[]
+}
+
+export const listChats = (mapId: string) => request<Chat[]>(`${mapPath(mapId)}/chats`)
+export const createChat = (mapId: string, prompt: string) => post<Chat>(`${mapPath(mapId)}/chats`, { prompt })
+export const getChat = (id: string) => request<ChatDetails>(`/chats/${id}`)
+export const continueChat = (id: string, prompt: string) => post<void>(`/chats/${id}/generations`, { prompt })
+export const cancelGeneration = (id: string) => post<void>(`/generations/${id}/cancel`)
+export const getQueue = () => request<Queue>('/queue')
+export const reorderQueue = (ids: string[]) =>
+  request<void>('/queue', { method: 'PUT', body: JSON.stringify({ ids }) })
+
+export const getBuild = (id: string, rotation: number) =>
+  request<BuildPreview>(`/generations/${id}/blocks?rotation=${rotation}`)
+
+export const placeBuild = (mapId: string, generation: string, at: [number, number, number], rotation: number) =>
+  post<{ changed: number }>(`${mapPath(mapId)}/place`, { generation, at, rotation })

@@ -56,7 +56,8 @@ function Entry({ title, details, active, undone, disabled, onClick }: EntryProps
   )
 }
 
-function describe({ type, from, to, block = '', rules = [] }: EditRequest): string {
+function describe({ type, from, to, block = '', rules = [], name }: EditRequest): string {
+  if (type === 'place') return `AI: ${name || 'build'}`
   if (type === 'replace') return rules.map((r) => `${shortName(r.from)} → ${shortName(r.to)}`).join(', ')
   const single = from.join() === to.join()
   if (block === 'air') return single ? 'Remove a block' : 'Delete blocks'

@@ -14,6 +14,9 @@ bin/
 __pycache__/
 .venv/
 
+# Reports of the evals
+services/ai/evals/results/
+
 # Logs, OS, IDE
 *.log
 .DS_Store

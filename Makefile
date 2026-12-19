@@ -1,4 +1,4 @@
-.PHONY: env up down test api web
+.PHONY: env up down test evals api web
 
 # Create .env files from all .env.example files
 env:
@@ -15,10 +15,16 @@ down:
 test:
 	cd services/api && go test ./...
 	cd apps/web && npm ci && npx tsc --noEmit && npm test
+	docker build -q -t litematic-ai-ai-test --target test -f services/ai/Dockerfile . && docker run --rm litematic-ai-ai-test
 
-# Run the API outside Docker, against Postgres from compose
+# Check what the model builds, the model must be running. For example: make evals ARGS="--only house --runs 3"
+evals: env
+	docker build -q -t litematic-ai-evals --target evals -f services/ai/Dockerfile .
+	docker compose run --rm evals $(ARGS)
+
+# Run the API outside Docker, against Postgres and RabbitMQ from compose
 api: env
-	docker compose up -d --wait postgres
+	docker compose up -d --wait postgres rabbitmq
 	docker compose stop api
 	cd services/api && set -a && . ./.env && set +a && go run .
 

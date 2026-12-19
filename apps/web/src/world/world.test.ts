@@ -178,6 +178,15 @@ test('raycast', () => {
   expect(raycast([0.5, 0.5, 0.5], [1, 0, 0], 3, only(0, 0, 0))).toEqual({ block: [0, 0, 0], before: null })
 })
 
+test('the model may use only blocks that the viewer knows', () => {
+  const schema = JSON.parse(readFileSync(new URL('../../../../contracts/plan.schema.json', import.meta.url), 'utf8'))
+  const { block, material, stairs, doorBlock } = schema.$defs
+  // Houses and fountains also have blocks that the model does not choose.
+  const names: string[] = [block, material, stairs, doorBlock].flatMap((list) => list.enum).concat('ladder')
+  expect(names.length).toBeGreaterThan(100)
+  expect(names.filter((name) => !isKnownBlock(name))).toEqual([])
+})
+
 test('a longer palette keeps texture layers of the old one', () => {
   const old = ['minecraft:air', 'minecraft:oak_log[axis=x]', 'minecraft:grass_block']
   const before = compilePalette(old).textures

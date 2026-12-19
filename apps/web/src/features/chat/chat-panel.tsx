@@ -1,0 +1,258 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { cn } from 'cn'
+import {
+  ArrowLeftIcon, ArrowUpIcon, BoxIcon, ChevronDownIcon, ChevronUpIcon, LoaderCircleIcon, PlusIcon, XIcon,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Textarea } from '@/components/ui/textarea'
+import type { Generation, Job } from '@/lib/api'
+import type { Chats } from './use-chats'
+
+interface Props {
+  chats: Chats
+  mapId: string
+  onPlace: (generationId: string) => void
+}
+
+export function ChatPanel({ chats, mapId, onPlace }: Props) {
+  const [composing, setComposing] = useState(false)
+  const { openId, open, queue, error, select } = chats
+  const inChat = openId !== null || composing
+  const busy = open?.generations.some((g) => g.status === 'queued' || g.status === 'running') ?? false
+
+  const leave = () => {
+    setComposing(false)
+    select(null)
+  }
+
+  return (
+    <section aria-label="AI chats" className="flex h-full w-80 max-w-full flex-col gap-3 rounded-lg border bg-background/90 p-3 backdrop-blur-sm">
+      <header className="flex items-center gap-1">
+        {inChat && (
+          <Button size="icon-sm" variant="ghost" aria-label="All chats" onClick={leave}><ArrowLeftIcon /></Button>
+        )}
+        <h2 className="mr-auto min-w-0 truncate text-sm font-medium">
+          {openId ? (open?.title ?? 'Loading…') : composing ? 'New chat' : 'AI chats'}
+        </h2>
+        {!composing && (
+          <Button
+            size="xs" variant={inChat ? 'ghost' : 'default'}
+            onClick={() => {
+              select(null)
+              setComposing(true)
+            }}
+          >
+            <PlusIcon /> New chat
+          </Button>
+        )}
+      </header>
+
+      {!queue.online && (
+        <p className="rounded-md border border-amber-400/40 px-2 py-1.5 text-xs text-amber-400">
+          The AI is off. Requests wait in the queue until Ollama and the ai service are running.
+        </p>
+      )}
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {inChat
+          ? <Messages chats={chats} onPlace={onPlace} />
+          : <ChatList chats={chats} mapId={mapId} />}
+      </div>
+
+      {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+      {inChat && (
+        <Composer
+          key={openId ?? 'new'} disabled={busy || chats.sending}
+          placeholder={busy ? 'Wait for the answer, or start a new chat' : openId ? 'What should be changed?' : 'For example: a small oak tree'}
+          onSend={async (prompt) => {
+            const ok = await chats.send(prompt)
+            if (ok) setComposing(false)
+            return ok
+          }}
+        />
+      )}
+    </section>
+  )
+}
+
+function ChatList({ chats: { chats, queue, select, move, cancel }, mapId }: { chats: Chats; mapId: string }) {
+  if (!chats) return <p className="text-xs text-muted-foreground">Loading…</p>
+  const waiting = queue.jobs.filter((j) => j.status === 'queued')
+  const statusOf = (chatId: string) => queue.jobs.find((j) => j.chatId === chatId)?.status
+  return (
+    <div className="grid gap-4">
+      {queue.jobs.length > 0 && (
+        <div className="grid gap-1">
+          <h3 className="text-xs font-medium text-muted-foreground">Your queue</h3>
+          <ol className="grid gap-1">
+            {queue.jobs.map((job) => {
+              const place = waiting.indexOf(job)
+              return (
+                <li key={job.id} className="flex items-center gap-1 rounded-md border py-1 pr-1 pl-2 text-xs">
+                  <div className="mr-auto min-w-0">
+                    <p className="truncate font-medium" title={job.prompt}>{job.prompt}</p>
+                    <p className="truncate text-muted-foreground">
+                      {job.status === 'running' ? 'Generating…' : placeText(job)}
+                      {job.mapId !== mapId && ` · ${job.mapName}`}
+                    </p>
+                  </div>
+                  {place >= 0 && waiting.length > 1 && (
+                    <>
+                      <Button size="icon-xs" variant="ghost" aria-label={`Move up: ${job.prompt}`} title="Generate earlier" disabled={place === 0} onClick={() => move(job.id, -1)}>
+                        <ChevronUpIcon />
+                      </Button>
+                      <Button size="icon-xs" variant="ghost" aria-label={`Move down: ${job.prompt}`} title="Generate later" disabled={place === waiting.length - 1} onClick={() => move(job.id, 1)}>
+                        <ChevronDownIcon />
+                      </Button>
+                    </>
+                  )}
+                  <Button size="icon-xs" variant="ghost" aria-label={`Cancel: ${job.prompt}`} title="Cancel" onClick={() => void cancel(job.id)}>
+                    <XIcon />
+                  </Button>
+                </li>
+              )
+            })}
+          </ol>
+        </div>
+      )}
+      {chats.length ? (
+        <ul>
+          {chats.map(({ id, title }) => (
+            <li key={id}>
+              <button type="button" onClick={() => select(id)} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted">
+                <span className="min-w-0 flex-1 truncate">{title}</span>
+                {statusOf(id) === 'running' && <LoaderCircleIcon aria-label="Generating" className="size-3.5 shrink-0 animate-spin" />}
+                {statusOf(id) === 'queued' && <span className="shrink-0 text-xs text-muted-foreground">In queue</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-xs text-muted-foreground">Describe a tree, a house or a tower in a new chat, and place the result on the map.</p>
+      )}
+    </div>
+  )
+}
+
+const placeText = ({ ahead }: Job) => (ahead === 0 ? 'Next in the queue' : `In queue, ${ahead} ahead`)
+
+function Messages({ chats, onPlace }: { chats: Chats; onPlace: (id: string) => void }) {
+  const { open, openId, queue, cancel, send } = chats
+  const end = useRef<HTMLDivElement>(null)
+  const last = open?.generations.at(-1)
+  useEffect(() => {
+    // Not returned: in new browsers it is a promise, and React would take it for a cleanup.
+    void end.current?.scrollIntoView({ block: 'end' })
+  }, [last?.id, last?.status])
+
+  if (!openId) return <p className="text-xs text-muted-foreground">Any language works. Say what to build, its size and materials.</p>
+  if (!open) return <p className="text-xs text-muted-foreground">Loading…</p>
+  return (
+    <div className="grid gap-3 text-sm">
+      {open.generations.map((g) => (
+        <div key={g.id} className="grid gap-2">
+          <p className="ml-6 justify-self-end rounded-lg bg-muted px-3 py-2 break-words whitespace-pre-wrap select-text">{g.prompt}</p>
+          <Answer
+            generation={g} job={queue.jobs.find((j) => j.id === g.id)} online={queue.online}
+            onCancel={() => void cancel(g.id)} onPlace={() => onPlace(g.id)}
+            onRetry={g === last ? () => void send(g.prompt) : undefined}
+          />
+        </div>
+      ))}
+      <div ref={end} />
+    </div>
+  )
+}
+
+interface AnswerProps {
+  generation: Generation
+  job?: Job
+  online: boolean
+  onCancel: () => void
+  onPlace: () => void
+  onRetry?: () => void
+}
+
+function Answer({ generation: g, job, online, onCancel, onPlace, onRetry }: AnswerProps) {
+  const retry = onRetry && <Button size="xs" variant="outline" onClick={onRetry}>Try again</Button>
+  const cancel = <Button size="xs" variant="ghost" onClick={onCancel}>Cancel</Button>
+  switch (g.status) {
+    case 'queued':
+      return <Status text={online ? (job ? placeText(job) : 'In queue') : 'Waiting for the AI'}>{cancel}</Status>
+    case 'running':
+      return (
+        <Status text={<>Generating… <Elapsed since={g.startedAt!} /></>} icon={<LoaderCircleIcon className="size-4 animate-spin" />}>
+          {cancel}
+        </Status>
+      )
+    case 'done': {
+      const seconds = (Date.parse(g.finishedAt!) - Date.parse(g.startedAt!)) / 1000
+      return (
+        <div className="grid justify-items-start gap-1.5">
+          <Button size="sm" onClick={onPlace}><BoxIcon /> Place on the map</Button>
+          <p className="text-xs text-muted-foreground tabular-nums" title={`${g.model}, ${g.attempts} attempts`}>
+            {seconds.toFixed(0)} s · {(g.inputTokens + g.outputTokens).toLocaleString('en')} tokens
+          </p>
+        </div>
+      )
+    }
+    case 'failed':
+      return <Status text={g.error} error>{retry}</Status>
+    case 'canceled':
+      return <Status text="Canceled">{retry}</Status>
+  }
+}
+
+function Status({ text, icon, error, children }: { text: ReactNode; icon?: ReactNode; error?: boolean; children?: ReactNode }) {
+  return (
+    <div className={cn('flex items-center gap-2 text-xs', error ? 'text-destructive' : 'text-muted-foreground')}>
+      {icon}
+      <span className="mr-auto tabular-nums">{text}</span>
+      {children}
+    </div>
+  )
+}
+
+function Elapsed({ since }: { since: string }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  return <>{Math.max(0, Math.floor((now - Date.parse(since)) / 1000))} s</>
+}
+
+interface ComposerProps {
+  disabled: boolean
+  placeholder: string
+  onSend: (prompt: string) => Promise<boolean>
+}
+
+function Composer({ disabled, placeholder, onSend }: ComposerProps) {
+  const [text, setText] = useState('')
+  const submit = async () => {
+    const prompt = text.trim()
+    if (!prompt || disabled) return
+    if (await onSend(prompt)) setText('')
+  }
+  return (
+    <form
+      className="flex items-end gap-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void submit()
+      }}
+    >
+      <Textarea
+        aria-label="Request" autoFocus rows={2} maxLength={2000} className="max-h-40 min-h-0 resize-none"
+        value={text} placeholder={placeholder} disabled={disabled} onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
+          e.preventDefault()
+          void submit()
+        }}
+      />
+      <Button type="submit" size="icon" aria-label="Send" disabled={disabled || !text.trim()}><ArrowUpIcon /></Button>
+    </form>
+  )
+}

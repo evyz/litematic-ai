@@ -1,0 +1,35 @@
+[
+  {
+    "prompt": "a birch",
+    "plan": {
+      "name": "Birch",
+      "parts": [
+        {"type": "tree", "at": [4, 0, 4], "shape": "round", "height": 11, "trunkRadius": 0, "crownRadius": 3, "trunk": "birch_log", "leaves": "birch_leaves"}
+      ]
+    }
+  },
+  {
+    "prompt": "a cabin under an old oak",
+    "plan": {
+      "name": "Cabin under an oak",
+      "parts": [
+        {"type": "house", "at": [2, 0, 2], "width": 9, "depth": 7, "floors": 1, "facing": "south", "walls": "spruce_planks", "corners": "spruce_log", "floor": "oak_planks", "roof": "dark_oak_stairs", "door": "spruce_door", "wing": "none"},
+        {"type": "tree", "at": [15, 1, 6], "shape": "round", "height": 13, "trunkRadius": 1, "crownRadius": 5, "trunk": "oak_log", "leaves": "oak_leaves"},
+        {"type": "ground", "at": [0, 0, 0], "width": 20, "depth": 13, "block": "grass_block"}
+      ]
+    }
+  },
+  {
+    "prompt": "каменные ворота",
+    "plan": {
+      "name": "Stone gate",
+      "parts": [
+        {"type": "box", "from": [0, 0, 0], "to": [10, 7, 2], "hollow": false, "block": "stone_bricks"},
+        {"type": "box", "from": [3, 0, 0], "to": [7, 5, 2], "hollow": false, "block": "air"},
+        {"type": "line", "from": [0, 8, 1], "to": [10, 8, 1], "radius": 0, "block": "mossy_stone_bricks"},
+        {"type": "cylinder", "center": [1, 8, 1], "radius": 1, "topRadius": 0, "height": 3, "hollow": false, "block": "deepslate_tiles"},
+        {"type": "cylinder", "center": [9, 8, 1], "radius": 1, "topRadius": 0, "height": 3, "hollow": false, "block": "deepslate_tiles"}
+      ]
+    }
+  }
+]

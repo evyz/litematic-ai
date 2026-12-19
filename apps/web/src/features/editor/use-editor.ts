@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { applyEdit, getHistory, goToEdit, type EditRequest, type History } from '@/lib/api'
+import { applyEdit, getBuild, getHistory, goToEdit, placeBuild, type EditRequest, type History } from '@/lib/api'
 import type { Box } from '@/world/selection'
 import type { World } from '@/world/world'
 
@@ -15,6 +15,7 @@ export function useEditor(world: World | null, mapId: string) {
   const [block, setBlock] = useState('stone')
   const [history, setHistory] = useState<History | null>(null)
   const [pending, setPending] = useState(false)
+  const [placing, setPlacing] = useState<{ generation: string; rotation: number } | null>(null)
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null)
   // The next click of the select tool sets the second corner.
   const secondCorner = useRef(false)
@@ -48,6 +49,24 @@ export function useEditor(world: World | null, mapId: string) {
     return changed ? `Changed ${changed.toLocaleString('en')} ${changed === 1 ? 'block' : 'blocks'}` : 'Nothing to change'
   }), [mapId, run])
 
+  /** Loads a generated build and shows it under the cursor. */
+  const startPlacing = useCallback((generation: string, rotation = 0) => run(async () => {
+    world?.showGhost(await getBuild(generation, rotation))
+    setPlacing({ generation, rotation })
+    // The chat input has the focus, but now R and Escape are for the map.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    return null
+  }), [world, run])
+
+  const stopPlacing = useCallback(() => {
+    world?.showGhost(null)
+    setPlacing(null)
+  }, [world])
+
+  const rotate = () => {
+    if (placing && !pending) void startPlacing(placing.generation, (placing.rotation + 1) % 4)
+  }
+
   const goTo = useCallback((number: number) => run(async () => {
     await goToEdit(mapId, number)
     return null
@@ -73,6 +92,16 @@ export function useEditor(world: World | null, mapId: string) {
   useEffect(() => {
     if (!world) return
     world.onClick = ({ block: hit, before }) => {
+      if (placing) {
+        const corner = before && world.ghostCorner(before)
+        if (!corner || pending) return
+        stopPlacing()
+        void run(async () => {
+          const { changed } = await placeBuild(mapId, placing.generation, corner, placing.rotation)
+          return `Placed, ${changed.toLocaleString('en')} blocks changed`
+        })
+        return
+      }
       if (tool === 'select') {
         const second = secondCorner.current
         secondCorner.current = !second
@@ -84,7 +113,7 @@ export function useEditor(world: World | null, mapId: string) {
     return () => {
       world.onClick = null
     }
-  }, [world, tool, block, edit])
+  }, [world, tool, block, edit, placing, pending, stopPlacing, run, mapId])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -96,8 +125,13 @@ export function useEditor(world: World | null, mapId: string) {
         return
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return
+      if (placing && e.code === 'KeyR') rotate()
+      if (placing && e.code === 'Escape') stopPlacing()
       const picked = TOOLS[['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code)]
-      if (picked) setTool(picked)
+      if (picked) {
+        stopPlacing()
+        setTool(picked)
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
@@ -105,6 +139,7 @@ export function useEditor(world: World | null, mapId: string) {
 
   return {
     mapId, tool, setTool, selection, setSelection, block, setBlock,
+    placing, startPlacing, stopPlacing, rotate,
     history, undo, redo, goTo, edit, pending, message, setMessage, run,
   }
 }

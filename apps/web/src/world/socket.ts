@@ -10,12 +10,14 @@ export interface CameraChunk {
 type ServerMessage =
   | { type: 'palette'; palette: string[] }
   | { type: 'edited' }
+  | { type: 'queue' }
   | { type: 'error'; code: string; message: string }
 
 interface Handlers {
   onChunk: (chunk: Chunk) => void
   onPalette: (palette: string[]) => void
   onEdited: () => void
+  onQueue: () => void
   onStatus: (status: ConnectionStatus) => void
   onError: (code: string, message: string) => void
 }
@@ -56,6 +58,7 @@ export class ChunkSocket {
       const message = JSON.parse(data) as ServerMessage
       if (message.type === 'palette') this.handlers.onPalette(message.palette)
       if (message.type === 'edited') this.handlers.onEdited()
+      if (message.type === 'queue') this.handlers.onQueue()
       if (message.type !== 'error') return
       // Trying again will not help here.
       if (message.code === 'unauthorized' || message.code === 'not_found') this.close()

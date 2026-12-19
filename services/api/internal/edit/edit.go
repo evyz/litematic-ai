@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 
 	"github.com/evyz/litematic-ai/services/api/internal/litematic"
 	"github.com/evyz/litematic-ai/services/api/internal/world"
@@ -21,13 +22,15 @@ const (
 
 // Request comes from the client and is kept in the history as is.
 type Request struct {
-	// fill sets every position to Block, replace applies Rules.
+	// fill sets every position to Block, replace applies Rules, place adds a generated build.
 	Type string `json:"type"`
 	// Two opposite corners, both inclusive.
 	From  [3]int `json:"from"`
 	To    [3]int `json:"to"`
 	Block string `json:"block,omitempty"`
 	Rules []Rule `json:"rules,omitempty"`
+	// Name of the generated build, only for the history.
+	Name string `json:"name,omitempty"`
 }
 
 // Rule replaces From with To. From may be "*", which is any block except air. A name without
@@ -40,6 +43,30 @@ type Rule struct {
 type Operation struct {
 	Min, Max world.Pos
 	rules    []rule
+	// place is used instead of rules: exact blocks by section and index, other positions stay.
+	place map[world.ChunkPos]map[int]string
+}
+
+// Place puts ready blocks on the map. Their coordinates are relative to at.
+func Place(name string, at, size world.Pos, blocks map[world.Pos]litematic.Block) (Request, *Operation, error) {
+	request := Request{
+		Type: "place", Name: name,
+		From: [3]int{at.X, at.Y, at.Z},
+		To:   [3]int{at.X + size.X - 1, at.Y + size.Y - 1, at.Z + size.Z - 1},
+	}
+	op, err := request.area()
+	if err != nil {
+		return request, nil, err
+	}
+	op.place = map[world.ChunkPos]map[int]string{}
+	for p, block := range blocks {
+		pos, i := world.Locate(world.Pos{X: at.X + p.X, Y: at.Y + p.Y, Z: at.Z + p.Z})
+		if op.place[pos] == nil {
+			op.place[pos] = map[int]string{}
+		}
+		op.place[pos][i] = block.Key()
+	}
+	return request, op, nil
 }
 
 type rule struct {
@@ -48,7 +75,8 @@ type rule struct {
 	from, to   litematic.Block
 }
 
-func (r Request) Compile() (*Operation, error) {
+// area checks the corners.
+func (r Request) area() (*Operation, error) {
 	op := &Operation{
 		Min: world.Pos{X: min(r.From[0], r.To[0]), Y: min(r.From[1], r.To[1]), Z: min(r.From[2], r.To[2])},
 		Max: world.Pos{X: max(r.From[0], r.To[0]), Y: max(r.From[1], r.To[1]), Z: max(r.From[2], r.To[2])},
@@ -64,7 +92,14 @@ func (r Request) Compile() (*Operation, error) {
 	if max(dx, dy, dz) > MaxSections || dx*dy*dz > MaxSections {
 		return nil, errors.New("selection is too large")
 	}
+	return op, nil
+}
 
+func (r Request) Compile() (*Operation, error) {
+	op, err := r.area()
+	if err != nil {
+		return nil, err
+	}
 	switch r.Type {
 	case "fill":
 		to, err := litematic.ParseBlock(r.Block)
@@ -216,12 +251,18 @@ func (a *Applier) result(id uint16) (uint16, error) {
 
 // ChangesAir tells whether sections without blocks matter too.
 func (a *Applier) ChangesAir() (bool, error) {
+	if a.op.place != nil {
+		return true, nil
+	}
 	out, err := a.result(0)
 	return out != 0, err
 }
 
 // Apply changes the part of a section inside the selection and returns the number of changed blocks.
 func (a *Applier) Apply(pos world.ChunkPos, c *world.Chunk) (int, error) {
+	if a.op.place != nil {
+		return a.place(pos, c)
+	}
 	x0, x1 := overlap(a.op.Min.X, a.op.Max.X, pos.CX)
 	y0, y1 := overlap(a.op.Min.Y, a.op.Max.Y, pos.CY)
 	z0, z1 := overlap(a.op.Min.Z, a.op.Max.Z, pos.CZ)
@@ -239,6 +280,23 @@ func (a *Applier) Apply(pos world.ChunkPos, c *world.Chunk) (int, error) {
 					changed++
 				}
 			}
+		}
+	}
+	return changed, nil
+}
+
+func (a *Applier) place(pos world.ChunkPos, c *world.Chunk) (int, error) {
+	changed := 0
+	blocks := a.op.place[pos]
+	// Sorted, so that new palette entries always get the same numbers.
+	for _, i := range slices.Sorted(maps.Keys(blocks)) {
+		id, err := a.palette.id(blocks[i])
+		if err != nil {
+			return 0, err
+		}
+		if c[i] != id {
+			c[i] = id
+			changed++
 		}
 	}
 	return changed, nil

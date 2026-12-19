@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/evyz/litematic-ai/services/api/internal/litematic"
+	"github.com/evyz/litematic-ai/services/api/internal/queue"
 	"github.com/evyz/litematic-ai/services/api/internal/store"
 	"github.com/evyz/litematic-ai/services/api/internal/world"
 )
@@ -26,10 +27,12 @@ const (
 type server struct {
 	store *store.Store
 	hub   *hub
+	queue *queue.Queue
 }
 
-func New(s *store.Store) http.Handler {
-	srv := &server{s, newHub()}
+func New(s *store.Store, q *queue.Queue) http.Handler {
+	srv := &server{s, newHub(), q}
+	q.OnChange = srv.hub.queueChanged
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", srv.health)
 	mux.HandleFunc("POST /api/auth/login", srv.login)
@@ -43,6 +46,15 @@ func New(s *store.Store) http.Handler {
 	mux.HandleFunc("GET /api/maps/{id}/versions", srv.auth(srv.listVersions))
 	mux.HandleFunc("POST /api/maps/{id}/versions", srv.auth(srv.createVersion))
 	mux.HandleFunc("GET /api/maps/{id}/versions/{number}/file", srv.auth(srv.downloadVersion))
+	mux.HandleFunc("POST /api/maps/{id}/place", srv.auth(srv.placeGeneration))
+	mux.HandleFunc("GET /api/maps/{id}/chats", srv.auth(srv.listChats))
+	mux.HandleFunc("POST /api/maps/{id}/chats", srv.auth(srv.createChat))
+	mux.HandleFunc("GET /api/chats/{id}", srv.auth(srv.getChat))
+	mux.HandleFunc("POST /api/chats/{id}/generations", srv.auth(srv.continueChat))
+	mux.HandleFunc("GET /api/generations/{id}/blocks", srv.auth(srv.generationBlocks))
+	mux.HandleFunc("POST /api/generations/{id}/cancel", srv.auth(srv.cancelGeneration))
+	mux.HandleFunc("GET /api/queue", srv.auth(srv.getQueue))
+	mux.HandleFunc("PUT /api/queue", srv.auth(srv.reorderQueue))
 	mux.HandleFunc("GET /ws", srv.websocket)
 	return mux
 }

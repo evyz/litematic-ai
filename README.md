@@ -2,14 +2,15 @@
 
 A web editor for Minecraft builds (`.litematic`) with AI generation.
 
-Work in progress: v0.5, a viewer without AI. See the [plan](docs/plan.md) (in Russian).
+Work in progress: v0.6, the first version with AI. See the [plan](docs/plan.md) (in Russian).
 
 ## Layout
 
 ```
 apps/web      Vite, React, Three.js: projects and the 3D viewer
 services/api  Go: HTTP API, .litematic import, chunk streaming
-contracts/    fixtures shared by the Go and TypeScript tests
+services/ai   Python: asks the model for a build plan, evals
+contracts/    build plan format and fixtures shared by the services
 mocks/        sample .litematic files
 ```
 
@@ -34,6 +35,35 @@ the client with hot reload on http://localhost:5173.
 
 Blocks use generated textures until a texture pack is added, see [apps/web/assets](apps/web/assets/README.md).
 
+## AI
+
+A request goes to a queue in Postgres, then through RabbitMQ to `services/ai`. The model answers with a short
+[plan](contracts/plan.schema.json) of boxes, spheres, roofs and so on, and the API turns it into blocks.
+
+Any OpenAI-compatible server works, see `LLM_*` in `.env`. By default it is Ollama from compose with an NVIDIA GPU:
+
+```
+docker compose exec ollama ollama pull qwen3.5:9b
+```
+
+While the model is off, requests wait in the queue.
+
+### Evals
+
+`make evals` sends every request from [cases.json](services/ai/evals/cases.json) to the model twice, checks the
+builds and writes a page with pictures to `services/ai/evals/results`. It also compares the result with the previous
+run. Use it before and after a change in the prompt, the plan format or the model.
+
+```
+make evals ARGS="--only house --runs 3"   # some cases, also --only dev or --only control
+make evals ARGS="--recheck"               # check the last builds again, without the model
+```
+
+The checks find only clear mistakes, so rate the pictures too.
+
+There are two sets. `dev` is for work on the prompt and the parts. `control` shows the honest result: never change
+anything to fix one of its requests, or the number stops meaning anything.
+
 ## API
 
 | Method | Path | |
@@ -50,9 +80,16 @@ Blocks use generated textures until a texture pack is added, see [apps/web/asset
 | GET | `/api/maps/{id}/versions` | saved `.litematic` files |
 | POST | `/api/maps/{id}/versions` | export the current state as a new version |
 | GET | `/api/maps/{id}/versions/{number}/file` | download a version |
+| GET, POST | `/api/maps/{id}/chats` | list chats, start one with `{"prompt"}` |
+| GET | `/api/chats/{id}` | a chat with its requests and answers |
+| POST | `/api/chats/{id}/generations` | the next `{"prompt"}` in a chat |
+| GET | `/api/generations/{id}/blocks` | blocks of a finished build, `?rotation=` is 0 to 3 |
+| POST | `/api/generations/{id}/cancel` | cancel a waiting or running request |
+| GET, PUT | `/api/queue` | your requests in the queue, change their order with `{"ids"}` |
+| POST | `/api/maps/{id}/place` | put a build on the map: `{"generation", "at", "rotation"}` |
 | GET | `/ws` | WebSocket with chunks around the camera |
 
-`/api/maps` needs `Authorization: Bearer <token>`. In the WebSocket the client first sends
+Everything except login needs `Authorization: Bearer <token>`. In the WebSocket the client first sends
 `{"type": "auth", "token"}`, then `{"type": "camera.chunk", "mapId", "cx", "cz", "radius"}` each time
 the camera enters another chunk.
 
@@ -69,3 +106,4 @@ An edit has two opposite corners and either a block or rules:
 Stairs, slabs, logs and similar blocks keep their direction when replaced with the same shape.
 Every edit stores the changed sections before and after it. A new edit after an undo removes the undone ones.
 After an edit the WebSocket sends `palette`, the changed sections and `edited` to everyone who has the project open.
+`queue` means that the queue or a chat has changed.

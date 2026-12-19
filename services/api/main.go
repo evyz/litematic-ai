@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/evyz/litematic-ai/services/api/internal/api"
+	"github.com/evyz/litematic-ai/services/api/internal/queue"
 	"github.com/evyz/litematic-ai/services/api/internal/store"
 )
 
@@ -29,9 +30,17 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	rabbitURL := os.Getenv("RABBITMQ_URL")
+	if rabbitURL == "" {
+		return errors.New("RABBITMQ_URL is not set")
+	}
+	jobs := queue.New(db, rabbitURL)
+	handler := api.New(db, jobs)
+	go jobs.Run(ctx)
+
 	srv := &http.Server{
 		Addr:              ":8080",
-		Handler:           api.New(db),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       time.Minute,
 	}

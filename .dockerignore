@@ -1,0 +1,9 @@
+# Only services/ai is built from the root, with the plan builder of services/api for the evals.
+*
+!contracts
+!services/ai
+!services/api
+**/__pycache__
+**/.venv
+**/.env
+services/ai/evals/results

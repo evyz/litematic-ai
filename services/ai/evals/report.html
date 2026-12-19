@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Evals</title>
+<style>
+  :root { color-scheme: dark; font: 14px/1.45 system-ui, sans-serif; background: #111418; color: #e6e8eb }
+  body { margin: 0 auto; padding: 24px; max-width: 1500px }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-bottom: 20px }
+  h1 { font-size: 20px; margin: 0 }
+  h2 { font-size: 15px; margin: 0; overflow-wrap: anywhere }
+  .muted { color: #9aa3ad }
+  main { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px }
+  article { background: #1b2027; border: 1px solid #2c333c; border-radius: 10px; padding: 14px; display: grid; gap: 10px; align-content: start }
+  canvas { width: 100%; aspect-ratio: 1; background: #8fb8e6; border-radius: 6px }
+  button { font: inherit; color: inherit; background: #2a313a; border: 1px solid #3b444f; border-radius: 6px; padding: 5px 12px; cursor: pointer }
+  button:hover { background: #343d48 }
+  button[aria-pressed=true].good { background: #1f6b3c }
+  button[aria-pressed=true].bad { background: #8a2f2f }
+  .row { display: flex; align-items: center; gap: 8px }
+  .row label { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0 }
+  input { flex: 1; min-width: 0 }
+  ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px }
+  .ok::before { content: "✓ "; color: #5fce87 }
+  .fail { color: #ff9a8f }
+  .fail::before { content: "✗ " }
+</style>
+<header>
+  <h1>Evals</h1>
+  <span id="about" class="muted"></span>
+  <span id="score"></span>
+  <button id="copy">Copy ratings</button>
+</header>
+<main></main>
+<script>
+const report = /*REPORT*/null
+const storageKey = 'evals ' + report.started
+const ratings = JSON.parse(localStorage.getItem(storageKey) ?? '{}')
+
+// The first match wins, so special names go first.
+const COLORS = [
+  [/grass_block/, '#6f9f45'], [/cherry_leaves/, '#e8a9c8'], [/spruce_leaves/, '#4b6e4b'], [/leaves|moss/, '#5f9137'],
+  [/water/, '#3f76e4'], [/lava/, '#d45a12'], [/glass/, '#cfe8f5'], [/ice/, '#8db4fa'], [/iron/, '#d8d8d8'],
+  [/light_blue/, '#3ab3da'], [/light_gray/, '#9d9d97'], [/white|quartz|snow|diorite/, '#e6e4df'], [/orange/, '#f07613'],
+  [/magenta/, '#bd44b3'], [/yellow|gold|glowstone|lantern|torch|campfire/, '#f0b93a'], [/lime/, '#70b919'], [/pink/, '#ed8dac'],
+  [/gray/, '#3e4447'], [/cyan/, '#158991'], [/purple/, '#792aac'], [/blue/, '#35399d'], [/brown_mush/, '#96704f'],
+  [/brown/, '#724728'], [/green/, '#546d1b'], [/red_/, '#a12722'], [/obsidian/, '#191025'], [/black/, '#2a272c'],
+  [/dark_oak_log/, '#3c2e1a'], [/spruce_log/, '#3a2510'], [/birch_log/, '#d8d7d2'], [/jungle_log/, '#554419'],
+  [/acacia_log/, '#67615a'], [/mangrove_log/, '#54432a'], [/cherry_log/, '#4a2f3c'], [/oak_log/, '#6d5533'],
+  [/dark_oak/, '#4b3118'], [/spruce/, '#735531'], [/birch/, '#c0af79'], [/jungle/, '#a07351'], [/acacia/, '#a85a32'],
+  [/mangrove/, '#753630'], [/cherry/, '#e2b3ac'], [/oak|crafting|bookshelf/, '#a2834f'], [/hay/, '#b5950f'],
+  [/mud_bricks|dirt|podzol/, '#866043'], [/sand/, '#dacfa3'], [/gravel/, '#837f7e'], [/mossy/, '#6e765e'],
+  [/granite/, '#956755'], [/deepslate/, '#4d4d50'], [/nether_brick/, '#4a1c20'], [/dark_prismarine/, '#345c4b'],
+  [/prismarine/, '#63a598'], [/copper/, '#c06c50'], [/diamond/, '#62ede4'], [/terracotta/, '#985e44'],
+  [/stone_brick/, '#7a7a7a'], [/cobblestone/, '#878787'], [/^bricks|brick_stairs/, '#976253'], [/./, '#8c8c8c'],
+]
+const colorOf = (name) => COLORS.find(([pattern]) => pattern.test(name))[1]
+const shade = (hex, k) => `rgb(${[1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * k))})`
+
+/** Draws cubes from back to front. Stairs, doors and so on are whole cubes, this is enough to see the shape. */
+function draw(canvas, build, turn, top) {
+  const ctx = canvas.getContext('2d')
+  const names = build.palette.map((key) => key.replace('minecraft:', '').split('[')[0])
+  const clear = names.map((name) => /glass|water|iron_bars/.test(name))
+  let [w, h, d] = build.size
+  const cells = new Map()
+  for (let i = 0; i < build.blocks.length; i += 4) {
+    let [x, y, z, id] = build.blocks.slice(i, i + 4)
+    if (y >= top) continue
+    let sx = w, sz = d
+    for (let t = 0; t < turn; t++) [x, z, sx, sz] = [sz - 1 - z, x, sz, sx]
+    cells.set(x + ',' + y + ',' + z, [x, y, z, id])
+  }
+  if (turn % 2) [w, d] = [d, w]
+  const unit = Math.min(canvas.width / ((w + d) * 0.9), canvas.height / ((w + d) * 0.45 + h)) * 0.94
+  const ox = canvas.width / 2 - (w - d) * 0.45 * unit
+  const oy = canvas.height / 2 + (h - (w + d) * 0.45) / 2 * unit
+  const at = (x, y, z) => [ox + (x - z) * 0.9 * unit, oy + ((x + z) * 0.45 - y) * unit]
+  const face = (points, color) => {
+    ctx.beginPath()
+    for (const point of points) ctx.lineTo(...at(...point))
+    ctx.closePath()
+    ctx.fillStyle = color
+    ctx.fill()
+    ctx.lineWidth = 0.6
+    ctx.strokeStyle = 'rgba(0,0,0,.28)'
+    ctx.stroke()
+  }
+  ctx.clearRect(0, 0, canvas.width, canvas.height)
+  for (const [x, y, z, id] of [...cells.values()].sort((a, b) => a[0] + a[1] + a[2] - b[0] - b[1] - b[2])) {
+    const open = (dx, dy, dz) => {
+      const next = cells.get(x + dx + ',' + (y + dy) + ',' + (z + dz))
+      return !next || (clear[next[3]] && next[3] !== id)
+    }
+    const color = colorOf(names[id])
+    ctx.globalAlpha = clear[id] ? 0.6 : 1
+    if (open(0, 1, 0)) face([[x, y + 1, z], [x + 1, y + 1, z], [x + 1, y + 1, z + 1], [x, y + 1, z + 1]], shade(color, 1))
+    if (open(0, 0, 1)) face([[x, y, z + 1], [x + 1, y, z + 1], [x + 1, y + 1, z + 1], [x, y + 1, z + 1]], shade(color, 0.8))
+    if (open(1, 0, 0)) face([[x + 1, y, z], [x + 1, y, z + 1], [x + 1, y + 1, z + 1], [x + 1, y + 1, z]], shade(color, 0.62))
+  }
+  ctx.globalAlpha = 1
+}
+
+const element = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props)
+  node.append(...children)
+  return node
+}
+
+function showScore() {
+  const values = Object.values(ratings)
+  const passed = report.items.filter((i) => Object.keys(i.checks).length && Object.values(i.checks).every(Boolean)).length
+  document.getElementById('score').textContent =
+    `Checks passed: ${passed}/${report.items.length} · Looks good: ${values.filter((v) => v === 'good').length}/${values.length} rated`
+}
+
+function card(item) {
+  const id = `${item.case} ${item.run}`
+  const article = element('article', {},
+    element('div', {}, element('h2', { textContent: item.prompt }),
+      element('span', { className: 'muted', textContent: `${item.set ?? 'dev'} set, ${item.case}, run ${item.run} · ${item.seconds} s · ${item.tokens} tokens` })))
+  if (item.build) {
+    const canvas = element('canvas', { width: 700, height: 700, ariaLabel: item.prompt })
+    const height = item.build.size[1]
+    const cut = element('input', { type: 'range', min: 1, max: height, value: height })
+    let turn = 0
+    const redraw = () => draw(canvas, item.build, turn, +cut.value)
+    cut.oninput = redraw
+    redraw()
+    article.append(canvas, element('div', { className: 'row' },
+      element('button', { textContent: 'Rotate', onclick: () => { turn = (turn + 1) % 4; redraw() } }),
+      element('label', {}, 'Cut', cut),
+      element('span', { className: 'muted', textContent: item.build.size.join('×') })))
+  }
+  if (item.error) article.append(element('p', { className: 'fail', textContent: item.error }))
+  article.append(element('ul', {}, ...Object.entries(item.checks).map(([name, ok]) =>
+    element('li', { className: ok ? 'ok' : 'fail', textContent: name }))))
+
+  const buttons = [['good', 'Looks good'], ['bad', 'Bad']].map(([value, textContent]) => {
+    const button = element('button', { className: value, textContent, ariaPressed: String(ratings[id] === value) })
+    button.onclick = () => {
+      if (ratings[id] === value) delete ratings[id]
+      else ratings[id] = value
+      localStorage.setItem(storageKey, JSON.stringify(ratings))
+      for (const other of buttons) other.ariaPressed = String(other.className === ratings[id])
+      showScore()
+    }
+    return button
+  })
+  article.append(element('div', { className: 'row' }, ...buttons))
+  return article
+}
+
+document.getElementById('about').textContent = `${report.started.slice(0, 16).replace('T', ' ')} UTC · ${report.model} · prompt ${report.prompt}`
+document.getElementById('copy').onclick = async ({ target }) => {
+  const lines = report.items.map((i) => `${i.case} ${i.run}: ${ratings[`${i.case} ${i.run}`] ?? '-'}`)
+  await navigator.clipboard.writeText(`evals ${report.started}\n${lines.join('\n')}`)
+  target.textContent = 'Copied'
+  setTimeout(() => { target.textContent = 'Copy ratings' }, 1500)
+}
+// Runs of one request stand next to each other.
+const order = [...new Set(report.items.map((i) => i.case))]
+const items = [...report.items].sort((a, b) => order.indexOf(a.case) - order.indexOf(b.case) || a.run - b.run)
+document.querySelector('main').append(...items.map(card))
+showScore()
+</script>
+</html>

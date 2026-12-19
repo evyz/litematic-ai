@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { cn } from 'cn'
-import { ArrowLeftIcon, MousePointer2Icon, PanelRightIcon } from 'lucide-react'
+import { ArrowLeftIcon, MousePointer2Icon, PanelRightIcon, RotateCwIcon, SparklesIcon } from 'lucide-react'
 import { Link, useParams } from 'react-router'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { ChatPanel } from '@/features/chat/chat-panel'
+import { useChats } from '@/features/chat/use-chats'
 import { DebugWindow } from '@/features/debug-window'
 import { Sidebar } from '@/features/editor/sidebar'
 import { Toolbar } from '@/features/editor/toolbar'
@@ -51,7 +53,16 @@ function Viewer({ map, onError }: { map: MapDetails; onError: (message: string) 
   const [locked, setLocked] = useState(false)
   const [settings, setSettings] = useState(loadSettings)
   const [sidebar, setSidebar] = useState(() => innerWidth >= 768)
+  const [chat, setChat] = useState(() => innerWidth >= 1024)
   const editor = useEditor(world, map.id)
+  const chats = useChats(world, map.id)
+
+  /** There is no space for two panels on a phone. */
+  const toggle = (panel: 'chat' | 'sidebar') => {
+    const narrow = innerWidth < 768
+    setChat(panel === 'chat' ? !chat : chat && !narrow)
+    setSidebar(panel === 'sidebar' ? !sidebar : sidebar && !narrow)
+  }
 
   useEffect(() => {
     let world: World
@@ -105,20 +116,42 @@ function Viewer({ map, onError }: { map: MapDetails; onError: (message: string) 
               <h1 className="truncate text-sm font-medium">{map.name}</h1>
             </div>
             <Button
+              variant="outline" aria-pressed={chat}
+              className="bg-background/85 dark:bg-background/85" onClick={() => toggle('chat')}
+            >
+              <SparklesIcon /> AI
+            </Button>
+            <Button
               variant="outline" size="icon" aria-label="Editor panel" aria-pressed={sidebar}
-              className="bg-background/85 dark:bg-background/85" onClick={() => setSidebar(!sidebar)}
+              className="bg-background/85 dark:bg-background/85" onClick={() => toggle('sidebar')}
             >
               <PanelRightIcon />
             </Button>
             <SettingsPopover settings={settings} onChange={setSettings} />
           </div>
-          <div className="relative min-h-0 flex-1">
+          <div className="relative flex min-h-0 flex-1 items-start gap-2">
+            <div className={cn('pointer-events-auto flex h-full max-w-full shrink-0', (locked || !chat) && 'hidden')}>
+              <ChatPanel
+                chats={chats} mapId={map.id}
+                onPlace={(id) => {
+                  void editor.startPlacing(id)
+                  if (innerWidth < 768) setChat(false)
+                }}
+              />
+            </div>
             {settings.debug && <DebugWindow world={world} />}
             {/* Only hidden, so that the rules stay after flying around. */}
             <div className={cn('pointer-events-auto absolute top-0 right-0 flex max-h-full max-w-full', (locked || !sidebar) && 'hidden')}>
               <Sidebar editor={editor} mapName={map.name} />
             </div>
           </div>
+          {editor.placing && (
+            <div className={cn(panel, 'mx-auto flex items-center gap-2 p-1 pl-3 text-sm *:pointer-events-auto')}>
+              Click a block to place the build on it
+              <Button size="sm" variant="outline" onClick={editor.rotate}><RotateCwIcon /> Rotate (R)</Button>
+              <Button size="sm" variant="ghost" onClick={editor.stopPlacing}>Cancel</Button>
+            </div>
+          )}
           <div className="flex flex-wrap items-end gap-2">
             <Info world={world} message={editor.message} />
             <div className="pointer-events-auto ml-auto"><Toolbar editor={editor} /></div>

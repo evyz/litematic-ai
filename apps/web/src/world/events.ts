@@ -7,6 +7,8 @@ interface WorldEventMap {
   connection: [status: ConnectionStatus]
   /** Blocks were changed, maybe in another tab. */
   edited: []
+  /** The queue of AI requests has changed. */
+  queue: []
   error: [code: string, message: string]
 }
 

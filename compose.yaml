@@ -29,6 +29,7 @@ services:
       PGUSER: ${POSTGRES_USER:?run make env}
       PGPASSWORD: ${POSTGRES_PASSWORD:?run make env}
       PGDATABASE: ${POSTGRES_DB:?run make env}
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:?run make env}:${RABBITMQ_PASSWORD:?run make env}@rabbitmq:5672/
     ports:
       - "127.0.0.1:${API_PORT:?run make env}:8080"
     depends_on:
@@ -40,6 +41,77 @@ services:
       timeout: 3s
       retries: 5
       start_period: 10s
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:4.4.2-management-alpine
+    # The node name contains the host name, and the data belongs to the node.
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?run make env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?run make env}
+    ports:
+      - "127.0.0.1:${RABBITMQ_PORT:?run make env}:5672"
+      - "127.0.0.1:${RABBITMQ_UI_PORT:?run make env}:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 10s
+      timeout: 10s
+      retries: 6
+      start_period: 30s
+    restart: unless-stopped
+
+  # Takes requests only while the model below is available.
+  ai:
+    build:
+      context: .
+      dockerfile: services/ai/Dockerfile
+    environment:
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:?run make env}:${RABBITMQ_PASSWORD:?run make env}@rabbitmq:5672/
+      LLM_BASE_URL: ${LLM_BASE_URL:?run make env}
+      LLM_MODEL: ${LLM_MODEL:?run make env}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_REASONING: ${LLM_REASONING:-}
+    # Lets the container reach Ollama on the host on Linux too.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  # Started by hand with make evals. Uses the model directly, without the queue.
+  evals:
+    build:
+      context: .
+      dockerfile: services/ai/Dockerfile
+      target: evals
+    profiles: [evals]
+    environment:
+      LLM_BASE_URL: ${LLM_BASE_URL:?run make env}
+      LLM_MODEL: ${LLM_MODEL:?run make env}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_REASONING: ${LLM_REASONING:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./services/ai/evals/results:/srv/services/ai/evals/results
+
+  # Starts only with COMPOSE_PROFILES=ollama, see .env.example.
+  ollama:
+    image: ollama/ollama:0.40.24
+    profiles: [ollama]
+    environment:
+      OLLAMA_CONTEXT_LENGTH: 16384
+    volumes:
+      - ollama-data:/root/.ollama
+    # Remove this block to run on the CPU, which is many times slower.
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
     restart: unless-stopped
 
   web:
@@ -58,4 +130,6 @@ services:
     restart: unless-stopped
 
 volumes:
+  ollama-data:
+  rabbitmq-data:
   postgres-data:

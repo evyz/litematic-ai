@@ -1,0 +1,125 @@
+"""Turns a user request into a build plan. The API turns the plan into blocks."""
+
+import json
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import best_match
+
+from .llm import Model
+
+log = logging.getLogger(__name__)
+
+MAX_ATTEMPTS = 3
+CONTRACTS = Path(__file__).parents[3] / "contracts"
+SCHEMA = json.loads((CONTRACTS / "plan.schema.json").read_text("utf-8"))
+EXAMPLES = json.loads((CONTRACTS / "plan.examples.json").read_text("utf-8"))
+PART_TYPES = [part["$ref"].rsplit("/", 1)[1] for part in SCHEMA["properties"]["parts"]["items"]["anyOf"]]
+
+# What the model sees. $schema, title and description are for people.
+MODEL_SCHEMA = {key: SCHEMA[key] for key in ("type", "properties", "required", "additionalProperties", "$defs")}
+
+SYSTEM = f"""You design Minecraft builds. Answer with one JSON build plan, nothing else.
+
+Coordinates are [x, y, z] in blocks, integers from 0 to 63. y goes up, the ground is y=0. North is -z, south is +z, east is +x, west is -x.
+Shapes are drawn over the previous ones, use the block "air" to cut openings in them. Ready objects are always drawn last, so shapes cannot change them.
+
+Ready objects. Always use them for houses, trees, fountains, towers and bridges, never make those from shapes:
+- house: a complete house with a floor, walls, windows, a door, ceilings and a gable roof. at is the corner with the smallest x and z, at floor level. width goes along x, depth along z. floors is the number of storeys, 4 blocks each. The roof adds half of the shorter side to the height. facing is the side with the door. wing left or right makes an L-shaped corner house, it needs a width and a depth of at least 11. Nothing has to be added to it.
+- tree: at is the bottom of the trunk. shape is round (oak, birch), wide (cherry, acacia) or cone (spruce). height is the whole tree. trunkRadius 0 is one block thick, 1 is three blocks, 2 is five blocks. crownRadius is about a third of the height.
+- fountain: a round pool with smaller bowls above it, already full of water. at is the middle of the bottom. block is the main material, trim is for rims and the pillar.
+- tower: a tower with floors, windows, a door and a ladder. at is the middle of the bottom. height includes the roof and is at least 4 times the radius. top is pointed (a cone or a pyramid) or battlements (castles). trim is for the rows between floors.
+- bridge: an arched bridge with rails. at is the corner with the smallest x and z. length goes along x or z, see along. height is the middle of the arch, about a quarter of the length. block is for the arch, deck is the road, a wooden bridge has planks in both.
+- ground: one flat layer of grass, paving or water around the other parts. Usually it is not needed. For a river use the block water.
+
+Shapes for everything else:
+- box: filled between two opposite corners, both inclusive. hollow=true leaves only the walls, floor and ceiling.
+- line: from one point to another. radius 0 is one block thick, 1 is three blocks. Good for trunks, branches, beams and pillars.
+- sphere: radius is horizontal, radiusY is vertical. Good for tree crowns and domes.
+- cylinder: center is the middle of the bottom. topRadius differs from radius for cones and towers with a pointed top.
+- roof: only for buildings made of shapes. Gable roof over the rectangle between from and to, y is its lowest layer. Make it one block wider than the walls, right above them.
+- door: only for buildings made of shapes. at is the lower half. It replaces a wall block one block above the floor.
+
+Rules:
+- Build only what the user asks for, at a realistic size: a tree is 8-20 blocks high, a small house is about 9x7 with one floor. If one object is enough, one part is enough.
+- Parts must touch each other. Nothing floats in the air.
+- Keep objects away from each other: a crown is wide, a roof is one block wider than its house.
+- Use at most 25 parts and several matching materials.
+- Walls, floors and trims are full blocks. Use only these blocks: {", ".join(SCHEMA["$defs"]["block"]["enum"])}.
+- Roofs: {", ".join(SCHEMA["$defs"]["stairs"]["enum"])}."""
+
+
+@dataclass
+class Result:
+    plan: dict | None = None
+    error: str = ""
+    attempts: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+def compact(plan: dict) -> str:
+    return json.dumps(plan, separators=(",", ":"), ensure_ascii=False)
+
+
+def build_messages(prompt: str, previous: dict | None) -> list[dict]:
+    messages = [{"role": "system", "content": SYSTEM}]
+    for example in EXAMPLES:
+        messages += [
+            {"role": "user", "content": example["prompt"]},
+            {"role": "assistant", "content": compact(example["plan"])},
+        ]
+    if previous:
+        messages += [
+            {"role": "user", "content": previous["prompt"]},
+            {"role": "assistant", "content": compact(previous["plan"])},
+            {"role": "user", "content": f"{prompt}\n\nIf this changes the previous build, return the whole new plan."},
+        ]
+    else:
+        messages.append({"role": "user", "content": prompt})
+    return messages
+
+
+def find_problem(text: str) -> tuple[dict | None, str]:
+    """Returns the plan or what is wrong with it. Not every server follows the schema strictly."""
+    try:
+        plan = json.loads(text)
+    except ValueError as error:
+        return None, f"The answer is not valid JSON: {error}"
+    parts = plan.get("parts") if isinstance(plan, dict) else None
+    if isinstance(parts, list):
+        # The general error only says that no part type fits, so look at the type that was meant.
+        for number, part in enumerate(parts, 1):
+            kind = part.get("type") if isinstance(part, dict) else None
+            if kind not in PART_TYPES:
+                return None, f"Part {number} has an unknown type."
+            validator = Draft202012Validator({"$ref": f"#/$defs/{kind}", "$defs": SCHEMA["$defs"]})
+            if error := best_match(validator.iter_errors(part)):
+                return None, f"Part {number} ({kind}), {error.json_path}: {error.message[:200]}"
+    if error := best_match(Draft202012Validator(SCHEMA).iter_errors(plan)):
+        return None, f"{error.json_path}: {error.message[:200]}"
+    return plan, ""
+
+
+async def generate(model: Model, prompt: str, previous: dict | None) -> Result:
+    messages = build_messages(prompt, previous)
+    result = Result()
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        answer = await model.complete(messages, MODEL_SCHEMA)
+        result.attempts = attempt
+        result.input_tokens += answer.input_tokens
+        result.output_tokens += answer.output_tokens
+        if answer.complete:
+            result.plan, problem = find_problem(answer.text)
+            if result.plan:
+                return result
+        else:
+            problem = "The answer is too long. Use fewer parts."
+        log.warning("attempt %d failed: %s", attempt, problem)
+        # Only the last mistake is kept: the context of local models is small.
+        messages = build_messages(prompt, previous)
+        messages[-1]["content"] += f"\n\nYour last answer was rejected: {problem}"
+    result.error = "The model could not make a correct plan. Try to describe the build in another way."
+    return result

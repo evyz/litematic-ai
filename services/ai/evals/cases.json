@@ -1,0 +1,36 @@
+{
+  "dev": [
+    {"id": "tree", "kind": "tree", "prompt": "generate tree", "height": [5, 35]},
+    {"id": "cherry", "kind": "tree", "prompt": "a cherry tree with a thick trunk", "height": [6, 35], "uses": ["cherry_leaves", "cherry_log"]},
+    {"id": "spruce", "kind": "tree", "prompt": "высокая ель", "height": [10, 45], "uses": ["spruce_leaves", "spruce_log"]},
+    {"id": "small-house", "kind": "house", "prompt": "generate small house", "height": [5, 16]},
+    {"id": "village-house", "kind": "house", "prompt": "generate small house for villages", "height": [5, 16]},
+    {"id": "wooden-house", "kind": "house", "prompt": "деревянный дом с окнами и дверью", "height": [5, 20], "uses": ["_planks|_log"]},
+    {"id": "round-tower", "kind": "tower", "prompt": "a round stone tower with a pointed roof", "height": [10, 64], "uses": ["stone"]},
+    {"id": "eiffel", "kind": "landmark", "prompt": "сгенерируй эйфелеву башню", "height": [25, 64], "wide_base": true},
+    {"id": "bridge", "kind": "bridge", "prompt": "a stone bridge over a small river", "height": [2, 25], "uses": ["stone|brick|andesite"]},
+    {"id": "fountain", "kind": "fountain", "prompt": "красивый фонтан для площади", "height": [2, 25]}
+  ],
+  "control": [
+    {"id": "c-oak", "kind": "tree", "prompt": "старый раскидистый дуб", "height": [8, 45], "uses": ["oak_leaves", "oak_log"]},
+    {"id": "c-sapling", "kind": "tree", "prompt": "a tiny birch, no more than 8 blocks high", "height": [4, 9], "uses": ["birch_leaves"]},
+    {"id": "c-brick-house", "kind": "house", "prompt": "двухэтажный кирпичный дом", "height": [11, 24], "uses": ["^bricks$"]},
+    {"id": "c-corner-house", "kind": "house", "prompt": "угловой дом из белой терракоты с тёмной крышей", "height": [6, 24], "uses": ["white_terracotta"], "corner": true},
+    {"id": "c-l-cottage", "kind": "house", "prompt": "an L-shaped spruce cottage", "height": [6, 24], "uses": ["spruce"], "corner": true},
+    {"id": "c-mansion", "kind": "house", "prompt": "a big three-storey mansion of quartz", "height": [15, 40], "uses": ["quartz"]},
+    {"id": "c-castle-tower", "kind": "tower", "prompt": "квадратная башня замка с зубцами", "height": [12, 64], "open_top": true},
+    {"id": "c-wizard-tower", "kind": "tower", "prompt": "a tall wizard tower with a purple roof", "height": [20, 64], "uses": ["purple"]},
+    {"id": "c-wooden-bridge", "kind": "bridge", "prompt": "деревянный мост длиной 20 блоков", "height": [2, 25], "uses": ["_planks"], "length": [18, 24]},
+    {"id": "c-long-bridge", "kind": "bridge", "prompt": "a wide mossy bridge, 40 blocks long", "height": [2, 30], "uses": ["mossy"], "length": [38, 44]},
+    {"id": "c-big-fountain", "kind": "fountain", "prompt": "a three-tier marble fountain", "height": [6, 25], "uses": ["quartz|diorite|white"]},
+    {"id": "c-yard", "kind": "scene", "prompt": "дом с деревом и фонтаном во дворе", "height": [6, 40], "uses": ["_door$", "_leaves$", "^water$"]},
+    {"id": "c-taller", "kind": "tree", "prompt": "an oak 9 blocks high", "then": "make it twice as tall", "height": [15, 24], "uses": ["oak_leaves"]},
+    {"id": "c-repaint", "kind": "house", "prompt": "a small oak house", "then": "теперь из каменных кирпичей", "height": [5, 20], "uses": ["^stone_bricks$"]},
+    {"id": "c-second-floor", "kind": "house", "prompt": "одноэтажный домик из берёзы", "then": "добавь второй этаж", "height": [11, 24], "uses": ["birch"]},
+    {"id": "c-snowman", "kind": "free", "prompt": "снеговик", "height": [4, 30], "uses": ["snow|white"]},
+    {"id": "c-well", "kind": "free", "prompt": "a village well with a small roof", "height": [3, 14], "uses": ["^water$"]},
+    {"id": "c-sword", "kind": "free", "prompt": "a giant diamond sword stuck in the ground", "height": [10, 64], "uses": ["diamond_block"]},
+    {"id": "c-arch", "kind": "free", "prompt": "триумфальная арка", "height": [8, 45]},
+    {"id": "c-stall", "kind": "free", "prompt": "a market stall with a striped red and white awning", "height": [3, 14], "uses": ["red_", "white_"]}
+  ]
+}
