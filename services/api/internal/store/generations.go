@@ -180,10 +180,17 @@ func (s *Store) Continue(ctx context.Context, userID int64, chatID, prompt strin
 	})
 }
 
+// A request holds up to maxBudget tokens until it is finished.
+// minBudget is enough for one full attempt: about 2700 tokens of instructions and the answer.
+const (
+	minBudget = 6000
+	maxBudget = 12000
+)
+
 func (s *Store) reserve(ctx context.Context, userID int64, create func(*gorm.DB, int64) error) error {
 	return s.walletTx(ctx, userID, func(tx *gorm.DB, w Wallet) (bool, error) {
-		budget := min(w.Balance-w.Reserved, 12000)
-		if budget < 3000 {
+		budget := min(w.Balance-w.Reserved, maxBudget)
+		if budget < minBudget {
 			return false, ErrFunds
 		}
 		if err := create(tx, budget); err != nil {

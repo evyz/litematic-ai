@@ -13,6 +13,7 @@ from .llm import MAX_TOKENS, Model
 log = logging.getLogger(__name__)
 
 MAX_ATTEMPTS = 3
+MIN_ANSWER = 300  # tokens, a smaller limit cuts even simple plans
 CONTRACTS = Path(__file__).parents[3] / "contracts"
 SCHEMA = json.loads((CONTRACTS / "plan.schema.json").read_text("utf-8"))
 EXAMPLES = json.loads((CONTRACTS / "plan.examples.json").read_text("utf-8"))
@@ -109,10 +110,16 @@ async def generate(model: Model, prompt: str, previous: dict | None,
     result = result or Result()
     for attempt in range(1, MAX_ATTEMPTS + 1):
         estimate = 0
-        limit = MAX_TOKENS
+        size = len(json.dumps(messages, ensure_ascii=False).encode())
+        # This guess of the input is low on purpose, so that a good answer is not cut while it still fits.
+        limit = min(MAX_TOKENS, model.context - size // 4)
+        if limit < MIN_ANSWER:
+            # Ollama would silently drop the beginning of the request.
+            result.error = "This is too long for the model. Write a shorter request or start a new chat."
+            return result
         if budget is not None:
-            # Include examples, chat history, correction text and chat template overhead.
-            estimate = (len(json.dumps(messages, ensure_ascii=False).encode()) + 2) // 3 + 256
+            # This guess is high: examples, chat history, correction text and chat template overhead.
+            estimate = (size + 2) // 3 + 256
             remaining = budget - result.input_tokens - result.output_tokens
             limit = min(limit, remaining - estimate)
             if limit <= 0:

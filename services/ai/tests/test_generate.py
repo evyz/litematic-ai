@@ -4,10 +4,10 @@ import unittest
 import httpx
 
 from app.generate import EXAMPLES, MAX_ATTEMPTS, find_problem, generate
-from app.llm import Model, ModelError, ModelUnavailable
+from app.llm import MAX_TOKENS, Model, ModelError, ModelUnavailable
 
 
-def fake_model(*answers, requests=None):
+def fake_model(*answers, requests=None, context=100_000):
     """Answers are texts, or (text, finish_reason), or an exception to raise."""
     queue = list(answers)
 
@@ -26,7 +26,7 @@ def fake_model(*answers, requests=None):
         })
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
-    return Model("http://model/v1/", "test", "", "none", client)
+    return Model("http://model/v1/", "test", "", "none", client, context)
 
 
 EXAMPLE = EXAMPLES[0]["plan"]
@@ -68,6 +68,26 @@ class Generate(unittest.IsolatedAsyncioTestCase):
         result = await generate(fake_model("oops"), "tree", None, budget=budget)
         self.assertEqual((result.error, result.attempts, result.input_tokens, result.output_tokens),
                          ("Not enough tokens", 1, 10, 5))
+
+    async def test_context(self):
+        requests = []
+        await generate(fake_model(GOOD, requests=requests), "tree", None)
+        await generate(fake_model(GOOD, requests=requests, context=4096), "tree", None)
+        self.assertEqual(requests[0]["max_tokens"], MAX_TOKENS)
+        self.assertGreater(requests[1]["max_tokens"], 1500)
+        self.assertLess(requests[1]["max_tokens"], 4096)
+        result = await generate(fake_model(context=2000), "tree", None, budget=12000)
+        self.assertIn("too long", result.error)
+        self.assertEqual(result.attempts, 0)
+
+    async def test_smallest_budget_pays_for_a_full_answer(self):
+        # 6000 is minBudget in services/api/internal/store/generations.go.
+        limits = []
+        for budget in (None, 6000):
+            requests = []
+            await generate(fake_model(GOOD, requests=requests, context=4096), "дом " * 500, None, budget=budget)
+            limits.append(requests[0]["max_tokens"])
+        self.assertEqual(limits[0], limits[1])
 
     async def test_repairs_a_bad_answer(self):
         requests = []

@@ -26,6 +26,10 @@ services:
     environment:
       PAYMENTS_MOCK: ${PAYMENTS_MOCK:-false}
       PAYMENTS_SECRET: ${PAYMENTS_SECRET:-}
+      # make api sends it to the API outside Docker.
+      PAYMENTS_WEBHOOK_URL: ${PAYMENTS_WEBHOOK_URL:-http://api:8080/api/payments/webhook}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:${PAYMENTS_PORT:-8090}:8090"
 
@@ -85,6 +89,7 @@ services:
       LLM_MODEL: ${LLM_MODEL:?run make env}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_REASONING: ${LLM_REASONING:-}
+      LLM_CONTEXT: ${LLM_CONTEXT:-4096}
     # Lets the container reach Ollama on the host on Linux too.
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -102,6 +107,7 @@ services:
       LLM_MODEL: ${LLM_MODEL:?run make env}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_REASONING: ${LLM_REASONING:-}
+      LLM_CONTEXT: ${LLM_CONTEXT:-4096}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

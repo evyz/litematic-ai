@@ -62,10 +62,10 @@ a shared nonempty `PAYMENTS_SECRET` and optionally `PAYMENTS_PORT=8090` to the r
 Recreate the API and payments containers after changing settings. With the mock off both payment
 routes are absent. There is no real payment provider.
 
-Each new request needs at least 3,000 available tokens (HTTP 402 otherwise) and reserves up to
+Each new request needs at least 6,000 available tokens (HTTP 402 otherwise) and reserves up to
 12,000. The worker shares that budget across attempts, including rejected answers. Before each
 call it estimates one input token per three UTF-8 bytes of serialized messages plus 256 tokens
-for overhead, then limits output to the remaining budget or 6,000, whichever is smaller.
+for overhead, then limits output to the remaining budget, 6,000 or the space left in `LLM_CONTEXT`, whichever is smaller.
 Tokenization and chat templates vary by provider. The estimate can reject a request early or
 underestimate input. Use a provider that returns prompt and completion usage. Missing usage falls back to estimated input and output counts. A successful
 plan costs at most the reservation. Failure, cancellation and timeout release it without charge.

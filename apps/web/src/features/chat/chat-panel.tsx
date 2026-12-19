@@ -10,6 +10,9 @@ import { WalletMenu } from '../wallet/wallet'
 import { BuildPreviewDialog } from './build-preview-dialog'
 import type { Chats } from './use-chats'
 
+/** The server does not take a request with less, see minBudget there. */
+const MIN_TOKENS = 6000
+
 interface Props {
   chats: Chats
   mapId: string
@@ -20,7 +23,7 @@ export function ChatPanel({ chats, mapId, onPlace }: Props) {
   const [composing, setComposing] = useState(false)
   const { openId, open, queue, error, select } = chats
   const { wallet } = chats.wallet
-  const low = !wallet || wallet.balance - wallet.reserved < 3000
+  const low = !wallet || wallet.balance - wallet.reserved < MIN_TOKENS
   const inChat = openId !== null || composing
   const busy = open?.generations.some((g) => g.status === 'queued' || g.status === 'running') ?? false
 
@@ -68,7 +71,7 @@ export function ChatPanel({ chats, mapId, onPlace }: Props) {
       {inChat && (
         <Composer
           key={openId ?? 'new'} disabled={low || busy || chats.sending}
-          placeholder={!wallet ? 'Checking balance...' : low ? 'Top up to 3,000 available tokens to send' : busy ? 'Wait for the answer, or start a new chat' : openId ? 'What should be changed?' : 'For example: a small oak tree'}
+          placeholder={!wallet ? 'Checking balance...' : low ? `Top up to ${MIN_TOKENS.toLocaleString('en')} available tokens to send` : busy ? 'Wait for the answer, or start a new chat' : openId ? 'What should be changed?' : 'For example: a small oak tree'}
           onSend={async (prompt) => {
             const ok = await chats.send(prompt)
             if (ok) setComposing(false)

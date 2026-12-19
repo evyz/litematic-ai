@@ -30,6 +30,10 @@ func main() {
 	if enabled && secret == "" {
 		log.Fatal("Missing PAYMENTS_SECRET")
 	}
+	webhook := os.Getenv("PAYMENTS_WEBHOOK_URL")
+	if enabled && webhook == "" {
+		log.Fatal("Missing PAYMENTS_WEBHOOK_URL")
+	}
 	client := http.Client{Timeout: 8 * time.Second}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !enabled {
@@ -51,7 +55,10 @@ func main() {
 				body, _ := json.Marshal(map[string]any{"paymentId": r.URL.Query().Get("paymentId"), "tokens": n})
 				mac := hmac.New(sha256.New, []byte(secret))
 				mac.Write(body)
-				req, _ := http.NewRequestWithContext(r.Context(), "POST", "http://api:8080/api/payments/webhook", bytes.NewReader(body))
+				req, err := http.NewRequestWithContext(r.Context(), "POST", webhook, bytes.NewReader(body))
+				if err != nil {
+					log.Fatal(err)
+				}
 				req.Header.Set("X-Signature", hex.EncodeToString(mac.Sum(nil)))
 				req.Header.Set("Content-Type", "application/json")
 				res, err := client.Do(req)

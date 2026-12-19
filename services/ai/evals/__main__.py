@@ -37,6 +37,7 @@ async def main() -> None:
     model = Model(
         os.environ["LLM_BASE_URL"], os.environ["LLM_MODEL"],
         os.environ.get("LLM_API_KEY", ""), os.environ.get("LLM_REASONING", ""),
+        context=int(os.environ.get("LLM_CONTEXT") or 4096),
     )
     if not cases or not await model.ready():
         raise SystemExit("no such cases" if not cases else f"model {model.name} is not available, start Ollama")

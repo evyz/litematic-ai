@@ -24,8 +24,10 @@ class Answer:
 
 
 class Model:
-    def __init__(self, base_url: str, name: str, api_key: str, reasoning: str, client: httpx.AsyncClient | None = None):
+    def __init__(self, base_url: str, name: str, api_key: str, reasoning: str,
+                 client: httpx.AsyncClient | None = None, context: int = 4096):
         self.name = name
+        self.context = context  # tokens of the request and the answer together
         self.reasoning = reasoning
         self.client = client or httpx.AsyncClient(timeout=httpx.Timeout(600, connect=5))
         self.base_url = base_url.rstrip("/")

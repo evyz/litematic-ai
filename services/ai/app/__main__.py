@@ -14,6 +14,7 @@ async def main() -> None:
         name=os.environ["LLM_MODEL"],
         api_key=os.environ.get("LLM_API_KEY", ""),
         reasoning=os.environ.get("LLM_REASONING", ""),
+        context=int(os.environ.get("LLM_CONTEXT") or 4096),
     )
     task = asyncio.create_task(Worker(os.environ["RABBITMQ_URL"], model).run())
     with contextlib.suppress(NotImplementedError):  # Windows

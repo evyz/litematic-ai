@@ -127,22 +127,22 @@ and reserved<=balance from users u where id=$1`, u.ID).Scan(&ok)
 	var link struct{ URL string }
 	must(json.Unmarshal([]byte(post(create, "", "", 201)), &link))
 	_, id, _ := strings.Cut(link.URL, "paymentId=")
-	body := fmt.Sprintf(`{"paymentId":%q,"tokens":27000}`, id)
+	body := fmt.Sprintf(`{"paymentId":%q,"tokens":30000}`, id)
 	post(hook, body, "bad", 401)
 	expect(0, 0)
 	post(hook, body, "key", 204)
 	read(a)
-	expect(27000, 0)
+	expect(30000, 0)
 	post(hook, body, "key", 204)
-	expect(27000, 0)
-	post(hook, strings.Replace(body, "27000", "27001", 1), "key", 409)
-	expect(27000, 0)
+	expect(30000, 0)
+	post(hook, strings.Replace(body, "30000", "30001", 1), "key", 409)
+	expect(30000, 0)
 	short, stop := context.WithTimeout(ctx, 200*time.Millisecond)
 	defer stop()
 	if _, _, err = b.Read(short); err == nil || short.Err() != context.DeadlineExceeded {
 		t.Fatalf("other socket: %v", err)
 	}
-	t.Log("webhook: 401, 204, 204, 409; balance 27000; wallet event only for owner")
+	t.Log("webhook: 401, 204, 204, 409; balance 30000; wallet event only for owner")
 	a.CloseNow()
 	results := make(chan error, 12)
 	for range 12 {
@@ -160,8 +160,8 @@ and reserved<=balance from users u where id=$1`, u.ID).Scan(&ok)
 	if accepted != 3 {
 		t.Fatal(accepted)
 	}
-	expect(27000, 27000)
-	t.Log("12 concurrent requests: 3 accepted, 9 rejected, reserved 27000/27000")
+	expect(30000, 30000)
+	t.Log("12 concurrent requests: 3 accepted, 9 rejected, reserved 30000/30000")
 	jobs, err := s.Jobs(ctx, u.ID)
 	must(err)
 	for _, j := range jobs {
@@ -169,7 +169,7 @@ and reserved<=balance from users u where id=$1`, u.ID).Scan(&ok)
 		must(err)
 		check()
 	}
-	balance := int64(27000)
+	balance := int64(30000)
 	expect(balance, 0)
 	start := func() store.Result {
 		_, err := s.StartChat(ctx, u.ID, project, "tree")
@@ -248,7 +248,7 @@ and reserved<=balance from users u where id=$1`, u.ID).Scan(&ok)
 	}
 	first, err := s.Wallet(ctx, u.ID)
 	must(err)
-	if len(first.Entries) != 50 || !first.HasMore || first.Added != 27051 || first.Spent != 27000-balance+12000 {
+	if len(first.Entries) != 50 || !first.HasMore || first.Added != 30051 || first.Spent != 30000-balance+12000 {
 		t.Fatal("incorrect totals or page size")
 	}
 	second, err := s.WalletPage(ctx, u.ID, first.Entries[49].ID)
