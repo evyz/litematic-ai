@@ -117,6 +117,18 @@ func TestPresencePostgres(t *testing.T) {
 	}
 	friend.send(at + `1e300,0,0]}`) // out of the world, ignored
 
+	// Others see which build is being moved, and when it is let go.
+	build := uuid.NewString()
+	friend.send(`{"type":"hold","holding":{"group":"` + build + `","from":[1,2,3],"to":[4,5,6]}}`)
+	if got := owner.next(); got.Holding == nil || got.Holding.Group != build || got.Holding.To != [3]int{4, 5, 6} || got.Position[0] != 199 {
+		t.Fatalf("owner sees %+v", got)
+	}
+	friend.send(`{"type":"hold","holding":{"group":"not a build"}}`) // ignored
+	friend.send(`{"type":"hold","holding":null}`)
+	if got := owner.next(); got.Holding != nil {
+		t.Fatalf("still holding: %+v", got.Holding)
+	}
+
 	// A stranger neither sees anyone nor is seen. Another tab of the owner does not see the owner.
 	stranger, tab := open(0, "stranger"), open(1, "owner")
 	stranger.send(at + `7,7,7]}`)

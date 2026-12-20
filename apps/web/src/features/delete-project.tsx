@@ -5,6 +5,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
 } from '@/components/ui/dialog'
 import { deleteMap, type MapSummary } from '@/lib/api'
+import { Hint } from '@/components/hint'
 
 interface Props {
   map: MapSummary
@@ -40,11 +41,13 @@ export function DeleteProject({ map, className, onDeleted }: Props) {
         setError(null)
       }}
     >
-      <DialogTrigger asChild>
-        <Button variant="ghost" size="icon" className={className} aria-label={`Delete ${map.name}`} title="Delete">
-          <Trash2Icon />
-        </Button>
-      </DialogTrigger>
+      <Hint text="Delete">
+        <DialogTrigger asChild>
+          <Button variant="ghost" size="icon" className={className} aria-label={`Delete ${map.name}`}>
+            <Trash2Icon />
+          </Button>
+        </DialogTrigger>
+      </Hint>
       <DialogContent showCloseButton={false}>
         <DialogHeader>
           <DialogTitle className="[overflow-wrap:anywhere]">Delete {map.name}?</DialogTitle>

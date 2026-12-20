@@ -11,6 +11,7 @@ import { isKnownBlock } from '@/world/blocks/registry'
 import { blockIcon } from '@/world/render/block-icon'
 import { readableName, searchBlocks } from './block-search'
 import { BLOCK_LIST } from './sidebar'
+import { Hint } from '@/components/hint'
 
 /** A cube with the textures of the block. Air gets an empty frame, * a star. */
 export function BlockIcon({ name, className }: { name: string; className?: string }) {
@@ -49,9 +50,11 @@ export function BlockField({ value, onChange, projectBlocks, label, id, placehol
   return (
     <div className="flex min-w-0 flex-1 items-center gap-1">
       <BlockPicker projectBlocks={projectBlocks} label={label} onPick={onChange}>
-        <Button type="button" size="icon" variant="outline" className="shrink-0" aria-label={`${label}: choose in a list`} title="Choose in a list">
-          <BlockIcon name={value} className="size-5" />
-        </Button>
+        <Hint text="Choose in a list">
+          <Button type="button" size="icon" variant="outline" className="shrink-0" aria-label={`${label}: choose in a list`}>
+            <BlockIcon name={value} className="size-5" />
+          </Button>
+        </Hint>
       </BlockPicker>
       <Input id={id} aria-label={id ? undefined : label} placeholder={placeholder} list={BLOCK_LIST} value={value} onChange={(e) => onChange(e.target.value)} />
     </div>

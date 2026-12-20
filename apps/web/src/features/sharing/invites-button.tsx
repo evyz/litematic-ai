@@ -6,6 +6,7 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/compone
 import { acceptInvite, declineInvite, listInvites, type Invite } from '@/lib/api'
 import type { World } from '@/world/world'
 import { useAccessChange } from './use-access'
+import { Hint } from '@/components/hint'
 
 /** Notifications. So far there are only invites to projects. */
 export function InvitesButton({ world = null, className }: { world?: World | null; className?: string }) {
@@ -47,19 +48,21 @@ export function InvitesButton({ world = null, className }: { world?: World | nul
         if (next) refresh() // some may have expired
       }}
     >
-      <PopoverTrigger asChild>
-        <Button
-          variant="outline" size="icon" className={`relative ${className ?? ''}`}
-          aria-label={invites.length ? `Notifications: ${invites.length} new` : 'Notifications'} title="Notifications"
-        >
-          <BellIcon />
-          {invites.length > 0 && (
-            <span className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-destructive px-1 text-[10px] font-medium text-white tabular-nums">
-              {invites.length}
-            </span>
-          )}
-        </Button>
-      </PopoverTrigger>
+      <Hint text="Notifications">
+        <PopoverTrigger asChild>
+          <Button
+            variant="outline" size="icon" className={`relative ${className ?? ''}`}
+            aria-label={invites.length ? `Notifications: ${invites.length} new` : 'Notifications'}
+          >
+            <BellIcon />
+            {invites.length > 0 && (
+              <span className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-destructive px-1 text-[10px] font-medium text-white tabular-nums">
+                {invites.length}
+              </span>
+            )}
+          </Button>
+        </PopoverTrigger>
+      </Hint>
       <PopoverContent align="end">
         <PopoverTitle>Notifications</PopoverTitle>
         {!invites.length && !error && <p className="text-xs text-muted-foreground">Nothing new.</p>}

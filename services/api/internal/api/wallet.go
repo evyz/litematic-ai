@@ -10,7 +10,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"time"
 	_ "time/tzdata"
 
 	"github.com/evyz/litematic-ai/services/api/internal/store"
@@ -38,12 +37,8 @@ func (s *server) walletRoutes(mux *http.ServeMux) {
 		writeJSON(w, 200, wallet)
 	}))
 	mux.HandleFunc("GET /api/wallet/spending", s.auth(func(w http.ResponseWriter, r *http.Request, u store.User) {
-		zone := r.URL.Query().Get("zone")
-		if zone == "" {
-			zone = "UTC"
-		}
-		if _, err := time.LoadLocation(zone); err != nil || zone == "Local" {
-			writeError(w, 400, "invalid_zone", "Invalid time zone")
+		zone, ok := timeZone(w, r)
+		if !ok {
 			return
 		}
 		days, err := s.store.DailySpending(r.Context(), u.ID, zone)

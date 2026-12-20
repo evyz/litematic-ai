@@ -1,8 +1,10 @@
-import { useState } from 'react'
-import { ArrowLeftIcon, CircleUserRoundIcon, CoinsIcon } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ArrowLeftIcon, CircleUserRoundIcon, CoinsIcon, ExternalLinkIcon } from 'lucide-react'
 import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
-import { getWallet, type Wallet } from '@/lib/api'
+import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
+import { getSettings, getWallet, saveSettings, type Settings, type Wallet } from '@/lib/api'
 import { SpendingCalendar } from './spending-calendar'
 import { TopUp, useWallet } from './wallet'
 
@@ -58,9 +60,54 @@ export function ProfilePage() {
           ))}
         </dl>
         <SpendingCalendar spent={wallet.spent} />
+        <PublicSettings name={wallet.name} />
         <History key={wallet.entries[0]?.id} wallet={wallet} />
       </>}
     </main>
+  )
+}
+
+/** What others see on the public profile. */
+function PublicSettings({ name }: { name: string }) {
+  const [settings, setSettings] = useState<Settings | null>(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    getSettings().then(setSettings, (e: Error) => setError(e.message))
+  }, [])
+
+  const change = async (showSpending: boolean) => {
+    const old = settings
+    setSettings({ showSpending })
+    setError('')
+    try {
+      setSettings(await saveSettings({ showSpending }))
+    } catch (e) {
+      setSettings(old)
+      setError((e as Error).message)
+    }
+  }
+
+  return (
+    <section className="space-y-3 rounded-xl border bg-card p-4 sm:p-5" aria-label="Public profile">
+      <header className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-semibold">Public profile</h2>
+        <Link to={`/u/${encodeURIComponent(name)}`} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+          See it as others do <ExternalLinkIcon size={14} />
+        </Link>
+      </header>
+      <div className="flex items-start justify-between gap-4">
+        <div className="space-y-1">
+          <Label htmlFor="show-spending">Show spent tokens</Label>
+          <p className="text-sm text-muted-foreground">Others see the total and the activity calendar. Balance and history stay private.</p>
+        </div>
+        <Switch
+          id="show-spending" disabled={!settings} checked={settings?.showSpending ?? false}
+          onCheckedChange={(checked) => void change(checked)}
+        />
+      </div>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    </section>
   )
 }
 

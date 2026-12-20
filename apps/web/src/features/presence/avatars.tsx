@@ -3,6 +3,7 @@ import { cn } from 'cn'
 import type { Attention } from '@/world/events'
 import type { Person } from '@/world/people'
 import type { World } from '@/world/world'
+import { Hint } from '@/components/hint'
 
 const MAX_SHOWN = 4
 
@@ -33,27 +34,28 @@ export function Avatars({ world, people, attention }: Props) {
         const action = state?.following ? 'Stop following' : state ? 'Follow' : 'Go to'
         return (
           <li key={person.userId}>
-            <button
-              type="button" aria-label={`${action} ${person.name}`} title={`${action} ${person.name}`}
-              style={{ backgroundColor: person.color }}
-              className={cn(
-                'grid size-8 cursor-pointer place-items-center rounded-full border-2 border-background text-xs font-semibold text-white uppercase outline-none focus-visible:ring-3 focus-visible:ring-ring',
-                state?.following && 'ring-2 ring-foreground',
-              )}
-              onClick={() => world.visit(person.userId)}
-            >
-              {[...person.name].slice(0, 2).join('')}
-            </button>
+            <Hint text={`${action} ${person.name}`} side="bottom">
+              <button
+                type="button" aria-label={`${action} ${person.name}`}
+                style={{ backgroundColor: person.color }}
+                className={cn(
+                  'grid size-8 cursor-pointer place-items-center rounded-full border-2 border-background text-xs font-semibold text-white uppercase outline-none focus-visible:ring-3 focus-visible:ring-ring',
+                  state?.following && 'ring-2 ring-foreground',
+                )}
+                onClick={() => world.visit(person.userId)}
+              >
+                {[...person.name].slice(0, 2).join('')}
+              </button>
+            </Hint>
           </li>
         )
       })}
       {people.length > MAX_SHOWN && (
-        <li
-          title={people.slice(MAX_SHOWN).map((p) => p.name).join(', ')}
-          className="grid size-8 place-items-center rounded-full border-2 border-background bg-muted text-xs font-semibold"
-        >
-          +{people.length - MAX_SHOWN}
-        </li>
+        <Hint text={people.slice(MAX_SHOWN).map((p) => p.name).join(', ')} side="bottom">
+          <li className="grid size-8 place-items-center rounded-full border-2 border-background bg-muted text-xs font-semibold">
+            +{people.length - MAX_SHOWN}
+          </li>
+        </Hint>
       )}
     </ul>
   )

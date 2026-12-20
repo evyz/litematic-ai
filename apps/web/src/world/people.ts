@@ -1,9 +1,17 @@
 import * as THREE from 'three'
 import type { CameraPose } from '@/lib/saved-cameras'
 import { createPersonMarker, disposePersonMarker } from './render/person-marker'
+import { SelectionBox, type Box } from './selection'
 
-/** News about one connection of somebody to the project. */
-export type Peer = { id: string; userId: number; name: string; left?: false } & CameraPose | { id: string; left: true }
+/** A placed build that somebody is moving now, where it stands. */
+export interface Held extends Box {
+  group: string
+}
+
+/** News about one connection of somebody to the project. Every news has the whole state. */
+export type Peer =
+  | { id: string; userId: number; name: string; holding?: Held; left?: false } & CameraPose
+  | { id: string; left: true }
 
 export interface Person {
   userId: number
@@ -19,6 +27,9 @@ interface Connection extends Person {
   movedAt: number
   seenAt: number
   marker: THREE.Group
+  holding: Held | null
+  /** Marks the build in the color of the person, so that others do not take it. */
+  holdBox: SelectionBox | null
 }
 
 // The server repeats the pose of everyone every 10 seconds. Silence means that it has crashed.
@@ -47,12 +58,17 @@ export class People {
         if (!samePose(known.target, target)) known.movedAt = now
         known.target = target
         known.seenAt = now
+        this.setHolding(known, peer.holding ?? null)
         continue
       }
       const color = personColor(userId)
       const marker = createPersonMarker(name, color)
       this.object.add(marker)
-      this.connections.set(id, { id, userId, name, color, pose: target, target, movedAt: now, seenAt: now, marker })
+      const connection: Connection = {
+        id, userId, name, color, pose: target, target, movedAt: now, seenAt: now, marker, holding: null, holdBox: null,
+      }
+      this.connections.set(id, connection)
+      this.setHolding(connection, peer.holding ?? null)
       changed = true
     }
     if (changed) this.report()
@@ -84,6 +100,23 @@ export class People {
     return latest?.pose ?? null
   }
 
+  /** Who is moving this build now, if anybody. */
+  holderOf(group: string): Person | null {
+    for (const { holding, userId, name, color } of this.connections.values()) {
+      if (holding?.group === group) return { userId, name, color }
+    }
+    return null
+  }
+
+  private setHolding(connection: Connection, holding: Held | null) {
+    connection.holding = holding
+    if (holding && !connection.holdBox) {
+      connection.holdBox = new SelectionBox(connection.color)
+      this.object.add(connection.holdBox.object)
+    }
+    connection.holdBox?.show(holding)
+  }
+
   clear() {
     for (const id of this.connections.keys()) this.remove(id)
     this.report()
@@ -94,6 +127,10 @@ export class People {
     if (!connection) return false
     this.object.remove(connection.marker)
     disposePersonMarker(connection.marker)
+    if (connection.holdBox) {
+      this.object.remove(connection.holdBox.object)
+      connection.holdBox.dispose()
+    }
     return this.connections.delete(id)
   }
 

@@ -5,6 +5,8 @@ import { getToken, onLogout } from './lib/api'
 import { LoginPage } from './pages/login'
 import { ProjectsPage } from './pages/projects'
 import { ProfilePage } from './features/wallet/profile'
+import { UserPage } from './pages/user'
+import { TooltipProvider } from './components/ui/tooltip'
 import './index.css'
 
 // Three.js is needed only here.
@@ -18,6 +20,7 @@ function App() {
   return (
     <Routes>
       <Route path="/profile" element={<ProfilePage />} />
+      <Route path="/u/:name" element={<UserPage />} />
       <Route path="/" element={<ProjectsPage />} />
       <Route path="/projects/:id" element={<Suspense><ViewerPage /></Suspense>} />
       <Route path="*" element={<Navigate to="/" replace />} />
@@ -28,7 +31,9 @@ function App() {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
-      <App />
+      <TooltipProvider delayDuration={300}>
+        <App />
+      </TooltipProvider>
     </BrowserRouter>
   </StrictMode>,
 )

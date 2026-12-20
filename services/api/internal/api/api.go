@@ -43,6 +43,7 @@ func New(ctx context.Context, s *store.Store, q *queue.Queue, k *keycloak.Client
 	mux := http.NewServeMux()
 	s.OnWallet = srv.hub.walletChanged
 	srv.walletRoutes(mux)
+	srv.profileRoutes(mux)
 	srv.memberRoutes(mux)
 	srv.groupRoutes(mux)
 	mux.HandleFunc("GET /healthz", srv.health)

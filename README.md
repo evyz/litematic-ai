@@ -149,6 +149,8 @@ anything to fix one of its requests, or the number stops meaning anything.
 | GET | `/api/maps/{id}/groups/{group}/blocks` | its blocks as they are now, `?rotation=` is 0 to 3 |
 | POST | `/api/maps/{id}/groups/{group}/move` | `{"placement", "at", "rotation"}`, what was under it comes back. 409 if somebody else has moved it: `placement` is new after every move |
 | POST | `/api/maps/{id}/groups/{group}/ungroup`, `/remove` | `{"placement"}`, make its blocks ordinary or delete the build |
+| GET, PUT | `/api/settings` | `{"showSpending"}`: others may see your spent tokens. Off by default |
+| GET | `/api/users/{name}?zone=` | Public profile: the name, and the total spent and days of spending if the owner shows them. Never the balance or history |
 | GET | `/ws` | WebSocket with chunks around the camera and cameras of other people |
 
 Mock checkout uses authenticated POST /api/wallet/payments to return a URL. The checkout posts

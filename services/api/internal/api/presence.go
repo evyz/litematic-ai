@@ -35,13 +35,35 @@ func (p pose) valid() bool {
 	return true
 }
 
+// held is a placed build that somebody is moving now. Others see it as taken. It is only a hint for
+// the interface: a move with an old placement is refused anyway.
+type held struct {
+	Group string `json:"group"`
+	// Where it stands now, both corners inclusive, so that others can mark it without asking.
+	From [3]int `json:"from"`
+	To   [3]int `json:"to"`
+}
+
+func (h held) valid() bool {
+	if _, err := uuid.Parse(h.Group); err != nil {
+		return false
+	}
+	for _, v := range append(h.From[:], h.To[:]...) {
+		if v < -maxCoordinate || v > maxCoordinate {
+			return false
+		}
+	}
+	return true
+}
+
 // peer is one connection of a user that looks at a project. This is also the format in Redis.
 type peer struct {
 	ID     string `json:"id"`
 	UserID int64  `json:"userId"`
 	Name   string `json:"name"`
 	pose
-	Left bool `json:"left,omitempty"`
+	Holding *held `json:"holding,omitempty"`
+	Left    bool  `json:"left,omitempty"`
 }
 
 // presence tells others where this connection is, and this connection where others are. It only
@@ -50,8 +72,9 @@ type presence struct {
 	cache *cache.Cache
 	mapID string
 	me    peer
-	// Only the last pose matters, so there is no queue.
+	// Only the last pose and the last build matter, so there are no queues.
 	moved chan pose
+	holds chan *held
 
 	mu sync.Mutex
 	// The last news of each peer that is not sent yet. A slow client skips poses in between.
@@ -65,7 +88,7 @@ func (c *chunkStream) startPresence(ctx context.Context) {
 	ctx, cancel := context.WithCancel(ctx)
 	p := &presence{
 		cache: c.hub.cache, mapID: c.mapID, me: peer{ID: uuid.NewString(), UserID: c.userID, Name: c.userName},
-		moved: make(chan pose, 1), news: map[string]peer{}, wake: make(chan struct{}, 1),
+		moved: make(chan pose, 1), holds: make(chan *held, 1), news: map[string]peer{}, wake: make(chan struct{}, 1),
 	}
 	c.hub.watch(p)
 	var running sync.WaitGroup
@@ -95,6 +118,15 @@ func (p *presence) move(to pose) {
 	p.moved <- to
 }
 
+// hold is called only by the goroutine that reads the connection. Nil lets the build go.
+func (p *presence) hold(build *held) {
+	select {
+	case <-p.holds:
+	default:
+	}
+	p.holds <- build
+}
+
 func (p *presence) publish(ctx context.Context) {
 	heartbeat := time.NewTicker(poseHeartbeat)
 	defer heartbeat.Stop()
@@ -108,6 +140,11 @@ func (p *presence) publish(ctx context.Context) {
 			return
 		case p.me.pose = <-p.moved:
 			visible = true
+		case p.me.Holding = <-p.holds:
+			// Without a pose others would see the camera at zero. The build goes with the first pose.
+			if !visible {
+				continue
+			}
 		case <-heartbeat.C:
 			if !visible {
 				continue

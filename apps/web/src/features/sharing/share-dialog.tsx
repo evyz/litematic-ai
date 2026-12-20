@@ -1,6 +1,6 @@
 import { useCallback, useState, type FormEvent } from 'react'
 import { UsersIcon, XIcon } from 'lucide-react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -94,7 +94,7 @@ function People({ map, world }: Props) {
           const me = person.id === people.me
           return (
             <Row
-              key={person.id} name={me ? `${person.name} (you)` : person.name} details={person.owner ? 'Owner' : 'Editor'}
+              key={person.id} name={me ? `${person.name} (you)` : person.name} profile={person.name} details={person.owner ? 'Owner' : 'Editor'}
               action={person.owner ? undefined : me ? 'Leave' : map.mine ? 'Remove' : undefined} disabled={pending}
               onAction={() => void run(async () => {
                 await removeMember(map.id, person.id)
@@ -121,16 +121,22 @@ function People({ map, world }: Props) {
 
 interface RowProps {
   name: string
+  /** Name of the user whose public profile the name opens. */
+  profile?: string
   details: string
   action?: string
   disabled: boolean
   onAction: () => void
 }
 
-function Row({ name, details, action, disabled, onAction }: RowProps) {
+function Row({ name, profile, details, action, disabled, onAction }: RowProps) {
   return (
     <li className="flex min-h-9 items-center gap-2 rounded-md border px-3 py-1">
-      <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
+      {profile ? (
+        <Link to={`/u/${encodeURIComponent(profile)}`} className="min-w-0 flex-1 truncate font-medium underline-offset-4 hover:underline">{name}</Link>
+      ) : (
+        <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
+      )}
       <span className="text-xs text-muted-foreground">{details}</span>
       {action && (
         <Button size="xs" variant="ghost" aria-label={`${action}: ${name}`} disabled={disabled} onClick={onAction}>

@@ -12,6 +12,7 @@ import { NewProjectDialog } from '@/features/new-project-dialog'
 import { InvitesButton } from '@/features/sharing/invites-button'
 import { useAccessChange } from '@/features/sharing/use-access'
 import { listMaps, logout, type MapSummary } from '@/lib/api'
+import { Hint } from '@/components/hint'
 
 const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -34,9 +35,11 @@ export function ProjectsPage() {
         <AccountBar />
         <InvitesButton />
         <NewProjectDialog />
-        <Button variant="ghost" size="icon" aria-label="Log out" title="Log out" onClick={logout}>
-          <LogOutIcon />
-        </Button>
+        <Hint text="Log out">
+          <Button variant="ghost" size="icon" aria-label="Log out" onClick={logout}>
+            <LogOutIcon />
+          </Button>
+        </Hint>
       </header>
 
       {error && (
@@ -58,7 +61,9 @@ export function ProjectsPage() {
             <Link to={`/projects/${map.id}`} className="block rounded-xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
               <Card className="transition-colors hover:bg-accent">
                 <CardHeader>
-                  <CardTitle className={cn('truncate', map.mine && 'pr-8')} title={map.name}>{map.name}</CardTitle>
+                  <Hint text={map.name} side="bottom">
+                    <CardTitle className={cn('truncate', map.mine && 'pr-8')}>{map.name}</CardTitle>
+                  </Hint>
                   <CardDescription className="truncate">
                     {!map.mine && `by ${map.owner} · `}{dateFormat.format(new Date(map.createdAt))}
                   </CardDescription>

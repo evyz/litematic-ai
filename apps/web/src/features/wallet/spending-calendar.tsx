@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { getSpending } from '@/lib/api'
+import { getSpending, timeZone, type DaySpending } from '@/lib/api'
+import { Hint } from '@/components/hint'
 
 const tones = [
   'bg-muted ring-1 ring-inset ring-foreground/5',
@@ -19,7 +20,14 @@ function lastYear() {
     new Date(now.getFullYear(), now.getMonth(), now.getDate() + i - 364, 12))
 }
 
-export function SpendingCalendar({ spent }: { spent: number }) {
+interface Props {
+  /** Loads the days again when it changes. */
+  spent: number
+  /** Days that are loaded already, for the profile of another user. */
+  rows?: DaySpending[]
+}
+
+export function SpendingCalendar({ spent, rows: given }: Props) {
   const [days, setDays] = useState(lastYear)
   const [values, setValues] = useState<Map<string, number>>()
   const [error, setError] = useState('')
@@ -34,9 +42,12 @@ export function SpendingCalendar({ spent }: { spent: number }) {
   }, [days])
 
   useEffect(() => {
+    if (given) {
+      setValues(new Map(given.map(row => [row.day, row.tokens])))
+      return
+    }
     const controller = new AbortController()
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
-    getSpending(zone, controller.signal).then(rows => {
+    getSpending(timeZone(), controller.signal).then(rows => {
       if (controller.signal.aborted) return
       setValues(new Map(rows.map(row => [row.day, row.tokens])))
       setError('')
@@ -44,7 +55,7 @@ export function SpendingCalendar({ spent }: { spent: number }) {
       if (!controller.signal.aborted) setError(e.message)
     })
     return () => controller.abort()
-  }, [spent, days])
+  }, [spent, days, given])
 
   const loaded = !!values && !error
   useEffect(() => {
@@ -76,24 +87,24 @@ export function SpendingCalendar({ spent }: { spent: number }) {
               return <span key={keyOf(day)} style={{ gridColumn: column + ' / span 3', gridRow: 1 }}>{month.format(day)}</span>
             })}
             {days.map((day, i) => (
-              <button
-                key={keyOf(day)}
-                aria-label={label(i)}
-                title={label(i)}
-                tabIndex={i === selected ? 0 : -1}
-                className={'cursor-pointer rounded-[3px] ' + tones[Math.ceil(4 * counts[i] / peak)] +
-                  (i === selected ? ' outline-1 outline-offset-1 outline-foreground' : '')}
-                style={{ gridColumn: Math.floor((offset + i) / 7) + 1, gridRow: (offset + i) % 7 + 2 }}
-                onMouseEnter={() => setSelected(i)}
-                onClick={() => setSelected(i)}
-                onFocus={() => setSelected(i)}
-                onKeyDown={e => {
-                  if (!steps[e.key]) return
-                  e.preventDefault()
-                  const buttons = e.currentTarget.parentElement?.querySelectorAll('button')
-                  buttons?.[i + steps[e.key]]?.focus()
-                }}
-              />
+              <Hint key={keyOf(day)} text={label(i)}>
+                <button
+                  aria-label={label(i)}
+                  tabIndex={i === selected ? 0 : -1}
+                  className={'cursor-pointer rounded-[3px] ' + tones[Math.ceil(4 * counts[i] / peak)] +
+                    (i === selected ? ' outline-1 outline-offset-1 outline-foreground' : '')}
+                  style={{ gridColumn: Math.floor((offset + i) / 7) + 1, gridRow: (offset + i) % 7 + 2 }}
+                  onMouseEnter={() => setSelected(i)}
+                  onClick={() => setSelected(i)}
+                  onFocus={() => setSelected(i)}
+                  onKeyDown={e => {
+                    if (!steps[e.key]) return
+                    e.preventDefault()
+                    const buttons = e.currentTarget.parentElement?.querySelectorAll('button')
+                    buttons?.[i + steps[e.key]]?.focus()
+                  }}
+                />
+              </Hint>
             ))}
           </div>
         </div>

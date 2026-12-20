@@ -34,6 +34,8 @@ type clientMessage struct {
 	CZ     int    `json:"cz"`
 	Radius int    `json:"radius"`
 	pose
+	// For hold: the build that this connection is moving, nil when it lets it go.
+	Holding *held `json:"holding"`
 }
 
 type column struct{ cx, cz int }
@@ -220,6 +222,10 @@ func (s *server) websocket(w http.ResponseWriter, r *http.Request) {
 		case msg.Type == "camera.move" && msg.pose.valid():
 			if stream.presence != nil {
 				stream.presence.move(msg.pose)
+			}
+		case msg.Type == "hold" && (msg.Holding == nil || msg.Holding.valid()):
+			if stream.presence != nil {
+				stream.presence.hold(msg.Holding)
 			}
 		default:
 			stream.sendError(ctx, "bad_request", "unknown message")

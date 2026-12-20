@@ -5,6 +5,7 @@ import { EyeIcon, LoaderCircleIcon } from 'lucide-react'
 import * as THREE from 'three'
 import { getBuild } from '@/lib/api'
 import { Ghost } from '@/world/ghost'
+import { Hint } from '@/components/hint'
 
 // Reuse the renderer across previews without running an animation loop.
 let renderer: THREE.WebGLRenderer | undefined
@@ -69,11 +70,13 @@ async function renderPreview(id: string, canvas: HTMLCanvasElement, signal: Abor
 export function BuildPreviewDialog({ id }: { id: string }) {
   return (
     <Dialog>
-      <DialogTrigger asChild>
-        <Button size="icon-sm" variant="outline" aria-label="Preview build" title="Preview build">
-          <EyeIcon />
-        </Button>
-      </DialogTrigger>
+      <Hint text="Preview build">
+        <DialogTrigger asChild>
+          <Button size="icon-sm" variant="outline" aria-label="Preview build">
+            <EyeIcon />
+          </Button>
+        </DialogTrigger>
+      </Hint>
       <DialogContent aria-describedby={undefined} className="sm:max-w-xl">
         <DialogTitle className="sr-only">Build preview</DialogTitle>
         <BuildPreview id={id} />

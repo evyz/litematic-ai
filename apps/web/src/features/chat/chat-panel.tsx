@@ -9,6 +9,7 @@ import type { Generation, Job } from '@/lib/api'
 import { WalletMenu } from '../wallet/wallet'
 import { BuildPreviewDialog } from './build-preview-dialog'
 import type { Chats } from './use-chats'
+import { Hint } from '@/components/hint'
 
 /** The server does not take a request with less, see minBudget there. */
 const MIN_TOKENS = 6000
@@ -104,7 +105,7 @@ function ChatList({ chats: { chats, queue, select, move, cancel }, mapId }: { ch
               return (
                 <li key={job.id} className="flex items-center gap-1 rounded-md border py-1 pr-1 pl-2 text-xs">
                   <div className="mr-auto min-w-0">
-                    <p className="truncate font-medium" title={job.prompt}>{job.prompt}</p>
+                    <Hint text={job.prompt} side="bottom"><p className="truncate font-medium">{job.prompt}</p></Hint>
                     <p className="truncate text-muted-foreground">
                       {job.status === 'running' ? 'Generating…' : placeText(job)}
                       {job.mapId !== mapId && ` · ${job.mapName}`}
@@ -112,17 +113,23 @@ function ChatList({ chats: { chats, queue, select, move, cancel }, mapId }: { ch
                   </div>
                   {place >= 0 && waiting.length > 1 && (
                     <>
-                      <Button size="icon-xs" variant="ghost" aria-label={`Move up: ${job.prompt}`} title="Generate earlier" disabled={place === 0} onClick={() => move(job.id, -1)}>
-                        <ChevronUpIcon />
-                      </Button>
-                      <Button size="icon-xs" variant="ghost" aria-label={`Move down: ${job.prompt}`} title="Generate later" disabled={place === waiting.length - 1} onClick={() => move(job.id, 1)}>
-                        <ChevronDownIcon />
-                      </Button>
+                      <Hint text="Generate earlier">
+                        <Button size="icon-xs" variant="ghost" aria-label={`Move up: ${job.prompt}`} disabled={place === 0} onClick={() => move(job.id, -1)}>
+                          <ChevronUpIcon />
+                        </Button>
+                      </Hint>
+                      <Hint text="Generate later">
+                        <Button size="icon-xs" variant="ghost" aria-label={`Move down: ${job.prompt}`} disabled={place === waiting.length - 1} onClick={() => move(job.id, 1)}>
+                          <ChevronDownIcon />
+                        </Button>
+                      </Hint>
                     </>
                   )}
-                  <Button size="icon-xs" variant="ghost" aria-label={`Cancel: ${job.prompt}`} title="Cancel" onClick={() => void cancel(job.id)}>
-                    <XIcon />
-                  </Button>
+                  <Hint text="Cancel">
+                    <Button size="icon-xs" variant="ghost" aria-label={`Cancel: ${job.prompt}`} onClick={() => void cancel(job.id)}>
+                      <XIcon />
+                    </Button>
+                  </Hint>
                 </li>
               )
             })}
@@ -219,9 +226,11 @@ function Answer({ generation: g, job, online, onCancel, onPlace, onRetry }: Answ
             <Button size="sm" onClick={onPlace}><BoxIcon /> Place on the map</Button>
             <BuildPreviewDialog id={g.id} />
           </div>
-          <p className="text-xs text-muted-foreground tabular-nums" title={`${g.model}, ${g.attempts} attempts`}>
-            {seconds.toFixed(0)} s · {(g.inputTokens + g.outputTokens).toLocaleString('en')} tokens
-          </p>
+          <Hint text={`${g.model}, ${g.attempts} attempts`} side="bottom">
+            <p className="w-fit text-xs text-muted-foreground tabular-nums">
+              {seconds.toFixed(0)} s · {(g.inputTokens + g.outputTokens).toLocaleString('en')} tokens
+            </p>
+          </Hint>
         </div>
       )
     }

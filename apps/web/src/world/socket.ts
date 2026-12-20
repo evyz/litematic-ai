@@ -1,7 +1,7 @@
 import { parseChunkFrame, type Chunk } from './chunks'
 import type { CameraPose } from '@/lib/saved-cameras'
 import type { ConnectionStatus } from './events'
-import type { Peer } from './people'
+import type { Held, Peer } from './people'
 
 export interface CameraChunk {
   cx: number
@@ -35,6 +35,7 @@ export class ChunkSocket {
   private socket!: WebSocket
   private camera: CameraChunk | null = null
   private pose: CameraPose | null = null
+  private holding: Held | null = null
   private retryDelay = 1000
   private retryTimer?: ReturnType<typeof setTimeout>
   private closed = false
@@ -56,6 +57,7 @@ export class ChunkSocket {
       // The server starts from scratch, so after a reconnect it sends everything around again.
       if (this.camera) this.sendCamera(this.camera)
       if (this.pose) this.sendPose(this.pose)
+      if (this.holding) this.sendHolding(this.holding)
       this.handlers.onStatus('online')
     }
     socket.onmessage = ({ data }: MessageEvent<ArrayBuffer | string>) => {
@@ -102,6 +104,17 @@ export class ChunkSocket {
 
   private sendPose(pose: CameraPose) {
     this.socket.send(JSON.stringify({ type: 'camera.move', ...pose }))
+  }
+
+  /** Tells others which build we are moving, null when we let it go. Goes after the pose. */
+  showHolding(holding: Held | null) {
+    if (this.holding === holding) return
+    this.holding = holding
+    if (this.socket.readyState === WebSocket.OPEN) this.sendHolding(holding)
+  }
+
+  private sendHolding(holding: Held | null) {
+    this.socket.send(JSON.stringify({ type: 'hold', holding }))
   }
 
   close() {

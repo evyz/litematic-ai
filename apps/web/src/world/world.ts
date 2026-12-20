@@ -9,7 +9,7 @@ import { PointerAdapter } from './input/pointer'
 import { InputState } from './input/state'
 import { compilePalette, type TextureRequest } from './mesher/compile'
 import type { FromWorker, ToWorker } from './mesher/worker'
-import { People, samePose } from './people'
+import { People, samePose, type Held, type Person } from './people'
 import { raycast, type Hit } from './raycast'
 import { createSectionMeshes, type LayerKind, type Materials } from './render/geometry'
 import { createMaterials } from './render/materials'
@@ -186,9 +186,15 @@ export class World {
     this.selection.show(box)
   }
 
-  /** Marks the place of the build that is being moved. */
-  showHeld(box: Box | null) {
-    this.held.show(box)
+  /** Marks the place of the build that is being moved, and tells others that it is taken. */
+  showHeld(held: Held | null) {
+    this.held.show(held)
+    this.socket.showHolding(held)
+  }
+
+  /** Who else is moving this build now. */
+  holderOf(group: string): Person | null {
+    return this.people.holderOf(group)
   }
 
   /** Shows a build that follows the cursor. */

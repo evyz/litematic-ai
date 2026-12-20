@@ -276,8 +276,37 @@ export interface Wallet {
 export const getWallet = (before?: string) => request<Wallet>(before ? '/wallet?before=' + before : '/wallet')
 export const createPayment = () => post<{ url: string }>('/wallet/payments')
 
+export interface DaySpending {
+  /** YYYY-MM-DD in the time zone of the request. */
+  day: string
+  tokens: number
+}
+
 export const getSpending = (zone: string, signal: AbortSignal) =>
-  request<{ day: string; tokens: number }[]>('/wallet/spending?zone=' + encodeURIComponent(zone), { signal })
+  request<DaySpending[]>('/wallet/spending?zone=' + encodeURIComponent(zone), { signal })
+
+export interface Settings {
+  /** Others see the spent tokens on the profile. */
+  showSpending: boolean
+}
+
+export const getSettings = () => request<Settings>('/settings')
+export const saveSettings = (settings: Settings) =>
+  request<Settings>('/settings', { method: 'PUT', body: JSON.stringify(settings) })
+
+/** What anybody sees about a user: never the balance or the history. */
+export interface PublicProfile {
+  name: string
+  showSpending: boolean
+  spent?: number
+  days?: DaySpending[]
+}
+
+export const getProfile = (name: string, zone: string, signal: AbortSignal) =>
+  request<PublicProfile>(`/users/${encodeURIComponent(name)}?zone=${encodeURIComponent(zone)}`, { signal })
+
+/** Days of spending are counted in the time zone of the browser. */
+export const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 
 export interface Members {
   /** Id of the user who asks. */

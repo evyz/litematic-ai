@@ -5,6 +5,7 @@ import {
 } from '@/lib/api'
 import { rememberBlocks } from '@/lib/recent-blocks'
 import { warnAboutOthers } from './history'
+import type { Held } from '@/world/people'
 import type { Box } from '@/world/selection'
 import type { World } from '@/world/world'
 
@@ -16,7 +17,8 @@ export type Placing =
   | { kind: 'generation'; generation: string; rotation: number }
   | { kind: 'group'; group: BuildGroup; rotation: number }
 
-const groupBox = ({ x, y, z, sx, sy, sz }: BuildGroup): Box => ({ from: [x, y, z], to: [x + sx - 1, y + sy - 1, z + sz - 1] })
+const groupBox = ({ id, x, y, z, sx, sy, sz }: BuildGroup): Held =>
+  ({ group: id, from: [x, y, z], to: [x + sx - 1, y + sy - 1, z + sz - 1] })
 
 /** The server says the same, but the user needs to know what to do next. */
 function groupError(e: unknown) {
@@ -197,6 +199,8 @@ export function useEditor(world: World | null, mapId: string) {
             if (e instanceof ApiError && e.status === 404) return 'Not a placed build. Only builds placed from a chat can be moved'
             throw e
           }
+          const holder = world.holderOf(group.id)
+          if (holder) return `${holder.name} is moving this build now`
           return hold({ kind: 'group', group, rotation: 0 })
         })
         return

@@ -19,6 +19,7 @@ import { endSession, getMap, getToken, type MapDetails } from '@/lib/api'
 import { loadCamera, saveCamera } from '@/lib/saved-cameras'
 import type { ConnectionStatus } from '@/world/events'
 import { World } from '@/world/world'
+import { Hint } from '@/components/hint'
 
 export default function ViewerPage() {
   const { id } = useParams()
@@ -172,12 +173,16 @@ function Viewer({ map, onError }: { map: MapDetails; onError: (message: string) 
               <Button size="sm" variant="outline" disabled={editor.pending} onClick={editor.rotate}><RotateCwIcon /> Rotate (R)</Button>
               {editor.placing.kind === 'group' && (
                 <>
-                  <Button size="sm" variant="outline" disabled={editor.pending} onClick={() => editor.changeHeld('ungroup')} title="Make its blocks ordinary ones">
-                    <UngroupIcon /> Ungroup
-                  </Button>
-                  <Button size="sm" variant="outline" disabled={editor.pending} onClick={() => editor.changeHeld('remove')} title="What was under it comes back">
-                    <Trash2Icon /> Delete
-                  </Button>
+                  <Hint text="Make its blocks ordinary ones">
+                    <Button size="sm" variant="outline" disabled={editor.pending} onClick={() => editor.changeHeld('ungroup')}>
+                      <UngroupIcon /> Ungroup
+                    </Button>
+                  </Hint>
+                  <Hint text="What was under it comes back">
+                    <Button size="sm" variant="outline" disabled={editor.pending} onClick={() => editor.changeHeld('remove')}>
+                      <Trash2Icon /> Delete
+                    </Button>
+                  </Hint>
                 </>
               )}
               <Button size="sm" variant="ghost" onClick={editor.stopPlacing}>Cancel (Esc)</Button>
@@ -187,9 +192,11 @@ function Viewer({ map, onError }: { map: MapDetails; onError: (message: string) 
             <Info world={world} message={editor.message} />
             <div className="pointer-events-auto ml-auto"><Toolbar editor={editor} /></div>
             <div className={cn('pointer-events-auto', locked && 'invisible')}>
-              <Button onClick={() => world.lockPointer()} title="WASD, Space and Shift to fly, Esc to exit">
-                <MousePointer2Icon /> Fly
-              </Button>
+              <Hint text="WASD, Space and Shift to fly, Esc to exit">
+                <Button onClick={() => world.lockPointer()}>
+                  <MousePointer2Icon /> Fly
+                </Button>
+              </Hint>
             </div>
           </div>
         </div>
