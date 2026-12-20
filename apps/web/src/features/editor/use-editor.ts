@@ -3,6 +3,7 @@ import {
   ApiError, applyEdit, getBuild, getGroupAt, getGroupBlocks, getHistory, goToEdit, moveGroup, placeBuild,
   removeGroup, ungroup, type BuildGroup, type EditRequest, type History,
 } from '@/lib/api'
+import { rememberBlocks } from '@/lib/recent-blocks'
 import { warnAboutOthers } from './history'
 import type { Box } from '@/world/selection'
 import type { World } from '@/world/world'
@@ -67,6 +68,8 @@ export function useEditor(world: World | null, mapId: string) {
 
   const edit = useCallback((request: EditRequest) => run(async () => {
     const { changed } = await applyEdit(mapId, request)
+    // Deleting is not choosing a block.
+    rememberBlocks(...[request.block ?? '', ...(request.rules ?? []).map((r) => r.to)].filter((b) => b !== 'air'))
     return changed ? `Changed ${changed.toLocaleString('en')} ${changed === 1 ? 'block' : 'blocks'}` : 'Nothing to change'
   }), [mapId, run])
 

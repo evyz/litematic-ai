@@ -2,19 +2,21 @@ import { ArrowRightIcon, PlusIcon, XIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { getMap } from '@/lib/api'
+import { getMap, type BlockCount } from '@/lib/api'
 import { isKnownBlock } from '@/world/blocks/registry'
 import { boxSize, type Box, type Vec3 } from '@/world/selection'
-import { BLOCK_LIST, newRule, type RuleDraft } from './sidebar'
+import { BlockField } from './block-picker'
+import { newRule, type RuleDraft } from './sidebar'
 import type { Editor } from './use-editor'
 
 interface Props {
   editor: Editor
   rules: RuleDraft[]
   setRules: (rules: RuleDraft[]) => void
+  blocks: BlockCount[] | null
 }
 
-export function EditTab({ editor, rules, setRules }: Props) {
+export function EditTab({ editor, rules, setRules, blocks }: Props) {
   const { selection, pending, block } = editor
   const ready = selection !== null && !pending
   const filled = rules.filter((r) => r.from.trim() && r.to.trim())
@@ -38,9 +40,9 @@ export function EditTab({ editor, rules, setRules }: Props) {
         <h2 className="text-sm font-medium">Replace blocks</h2>
         {rules.map((rule) => (
           <div key={rule.id} className="flex items-center gap-1">
-            <Input aria-label="Find" placeholder="grass_block" list={BLOCK_LIST} value={rule.from} onChange={(e) => setRule(rule.id, { from: e.target.value })} />
+            <BlockField label="Find" placeholder="grass_block" projectBlocks={blocks} value={rule.from} onChange={(from) => setRule(rule.id, { from })} />
             <ArrowRightIcon className="size-4 shrink-0 text-muted-foreground" />
-            <Input aria-label="Replace with" placeholder="air" list={BLOCK_LIST} value={rule.to} onChange={(e) => setRule(rule.id, { to: e.target.value })} />
+            <BlockField label="Replace with" placeholder="air" projectBlocks={blocks} value={rule.to} onChange={(to) => setRule(rule.id, { to })} />
             <Button
               type="button" size="icon-sm" variant="ghost" aria-label="Remove the rule" disabled={rules.length === 1}
               onClick={() => setRules(rules.filter((r) => r.id !== rule.id))}
@@ -58,7 +60,7 @@ export function EditTab({ editor, rules, setRules }: Props) {
 
       <div className="grid gap-2">
         <Label htmlFor="block">Block to place or fill with</Label>
-        <Input id="block" list={BLOCK_LIST} value={block} onChange={(e) => editor.setBlock(e.target.value)} />
+        <BlockField id="block" label="Block to place or fill with" projectBlocks={blocks} value={block} onChange={editor.setBlock} />
         <div className="flex gap-2">
           <Button
             size="sm" variant="outline" className="flex-1" disabled={!ready || !block.trim()}

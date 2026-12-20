@@ -42,7 +42,7 @@ export function Sidebar({ editor, mapName }: { editor: Editor; mapName: string }
         {[...names].map((name) => <option key={name} value={name} />)}
       </datalist>
       <div className="min-h-0 overflow-y-auto">
-        <TabsContent value="edit"><EditTab editor={editor} rules={rules} setRules={setRules} /></TabsContent>
+        <TabsContent value="edit"><EditTab editor={editor} rules={rules} setRules={setRules} blocks={blocks} /></TabsContent>
         <TabsContent value="blocks"><BlocksTab blocks={blocks} onReplace={replace} /></TabsContent>
         <TabsContent value="history"><HistoryTab editor={editor} /></TabsContent>
         <TabsContent value="versions"><VersionsTab editor={editor} mapName={mapName} /></TabsContent>

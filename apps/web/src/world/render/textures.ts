@@ -57,7 +57,8 @@ function fillHoles(layer: Uint8Array) {
   }
 }
 
-async function loadLayer(request: TextureRequest): Promise<ArrayLike<number>> {
+/** Pixels of one 16x16 texture: from a texture pack if it has one, otherwise generated. */
+export async function loadLayer(request: TextureRequest): Promise<ArrayLike<number>> {
   const [namespace, name] = request.name.split(':')
   const url = files[`/assets/${namespace}/textures/block/${name}.png`]
   if (!url) return drawPlaceholder(request)
