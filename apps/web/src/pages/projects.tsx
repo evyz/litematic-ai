@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react'
+import { cn } from 'cn'
 import { BoxIcon, LogOutIcon } from 'lucide-react'
 import { Link } from 'react-router'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -6,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { AccountBar } from '@/features/wallet/profile'
+import { DeleteProject } from '@/features/delete-project'
 import { NewProjectDialog } from '@/features/new-project-dialog'
 import { InvitesButton } from '@/features/sharing/invites-button'
 import { useAccessChange } from '@/features/sharing/use-access'
@@ -52,17 +54,18 @@ export function ProjectsPage() {
       <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {!maps && !error && [1, 2, 3].map((i) => <Skeleton key={i} className="h-24 rounded-xl" />)}
         {maps?.map((map) => (
-          <li key={map.id}>
+          <li key={map.id} className="relative">
             <Link to={`/projects/${map.id}`} className="block rounded-xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
               <Card className="transition-colors hover:bg-accent">
                 <CardHeader>
-                  <CardTitle className="truncate" title={map.name}>{map.name}</CardTitle>
+                  <CardTitle className={cn('truncate', map.mine && 'pr-8')} title={map.name}>{map.name}</CardTitle>
                   <CardDescription className="truncate">
                     {!map.mine && `by ${map.owner} · `}{dateFormat.format(new Date(map.createdAt))}
                   </CardDescription>
                 </CardHeader>
               </Card>
             </Link>
+            {map.mine && <DeleteProject map={map} className="absolute top-2 right-2 text-muted-foreground" onDeleted={refresh} />}
           </li>
         ))}
       </ul>

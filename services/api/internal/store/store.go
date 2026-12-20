@@ -165,7 +165,8 @@ type Column struct {
 }
 
 // mapAccess is a condition on maps: the user owns the project or is its member.
-const mapAccess = "maps.id in (select map_id from map_access where user_id = ?)"
+// The view skips deleted projects too, but a query that has waited for a lock checks only the row itself again.
+const mapAccess = "maps.deleted_at is null and maps.id in (select map_id from map_access where user_id = ?)"
 
 func withOwner(db *gorm.DB) *gorm.DB {
 	return db.Select("maps.*, users.name as owner").Joins("join users on users.id = maps.user_id")

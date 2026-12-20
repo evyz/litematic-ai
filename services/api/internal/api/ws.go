@@ -120,14 +120,14 @@ func (h *hub) accessChanged(mapID string, userID int64) {
 	}
 }
 
-// removed closes the project for a user who is not its member any more.
-func (h *hub) removed(mapID string, userID int64) {
+// closeProject is for people who have lost access. With userID 0 it closes the project for everyone.
+func (h *hub) closeProject(mapID string, userID int64, reason string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for c, ctx := range h.streams[mapID] {
-		if c.userID == userID {
+		if userID == 0 || c.userID == userID {
 			go func() {
-				c.sendError(ctx, "not_found", "You no longer have access to this project")
+				c.sendError(ctx, "not_found", reason)
 				c.conn.Close(websocket.StatusPolicyViolation, "no access")
 			}()
 		}

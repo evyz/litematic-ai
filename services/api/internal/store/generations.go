@@ -159,7 +159,7 @@ func findGeneration(db *gorm.DB, id string) (Generation, error) {
 func (s *Store) StartChat(ctx context.Context, userID int64, mapID, prompt string) (Chat, error) {
 	chat := Chat{MapID: mapID, UserID: userID, Title: title(prompt)}
 	err := s.reserve(ctx, userID, func(tx *gorm.DB, budget int64) error {
-		if _, err := findMap(tx, userID, mapID); err != nil {
+		if _, err := findMap(keepMap(tx), userID, mapID); err != nil {
 			return err
 		}
 		if err := tx.Create(&chat).Error; err != nil {
@@ -179,6 +179,9 @@ func (s *Store) Continue(ctx context.Context, userID int64, chatID, prompt strin
 		}
 		if chat.UserID != userID {
 			return ErrNotAuthor
+		}
+		if _, err := findMap(keepMap(tx), userID, chat.MapID); err != nil {
+			return err
 		}
 		var active int64
 		err = tx.Model(&Generation{}).Where("chat_id = ? and status in ('queued', 'running')", chatID).Count(&active).Error

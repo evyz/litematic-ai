@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -19,6 +20,7 @@ const (
 )
 
 func (s *server) memberRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("DELETE /api/maps/{id}", s.auth(s.deleteMap))
 	mux.HandleFunc("GET /api/maps/{id}/members", s.auth(s.listMembers))
 	mux.HandleFunc("DELETE /api/maps/{id}/members/{user}", s.auth(s.removeMember))
 	mux.HandleFunc("POST /api/maps/{id}/invites", s.auth(s.createInvite))
@@ -115,6 +117,35 @@ func (s *server) answerInvite(accept bool) userHandler {
 	}
 }
 
+func (s *server) deleteMap(w http.ResponseWriter, r *http.Request, user store.User) {
+	mapID := r.PathValue("id")
+	deleted, err := s.store.DeleteMap(r.Context(), user.ID, mapID)
+	if err != nil {
+		mapError(w, err)
+		return
+	}
+	s.hub.closeProject(mapID, 0, "This project was deleted")
+	for _, id := range deleted.Users {
+		s.hub.accessChanged(mapID, id)
+	}
+	// Nobody can see the results any more, so the reserved tokens go back, even if the owner has left.
+	ctx := context.WithoutCancel(r.Context())
+	for _, job := range deleted.Jobs {
+		wasRunning, err := s.store.Cancel(ctx, 0, job)
+		if err != nil {
+			slog.Error("cancel a request of a deleted project", "id", job, "err", err)
+			continue
+		}
+		if wasRunning {
+			s.queue.StopWorker(job)
+		}
+	}
+	if len(deleted.Jobs) > 0 {
+		s.queue.Changed()
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *server) removeMember(w http.ResponseWriter, r *http.Request, user store.User) {
 	mapID := r.PathValue("id")
 	member, err := strconv.ParseInt(r.PathValue("user"), 10, 64)
@@ -126,7 +157,7 @@ func (s *server) removeMember(w http.ResponseWriter, r *http.Request, user store
 		mapError(w, err)
 		return
 	}
-	s.hub.removed(mapID, member)
+	s.hub.closeProject(mapID, member, "You no longer have access to this project")
 	s.hub.accessChanged(mapID, member)
 	if err := s.cancelJobs(r.Context(), member, mapID); err != nil {
 		internalError(w, err)

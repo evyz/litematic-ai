@@ -83,12 +83,54 @@ func findOwnMap(db *gorm.DB, userID int64, mapID string) (Map, error) {
 	return m, err
 }
 
+// keepMap makes findMap wait for a deletion that is going on, and a deletion wait for this transaction.
+// It does not stop edits.
+func keepMap(tx *gorm.DB) *gorm.DB {
+	return tx.Clauses(clause.Locking{Strength: "KEY SHARE"})
+}
+
+// DeletedMap tells who has lost a project and which of its AI requests are not finished.
+type DeletedMap struct {
+	Users []int64
+	Jobs  []string
+}
+
+// DeleteMap removes a project for everyone. Why its row and chats stay is in 00009_delete_maps.sql.
+func (s *Store) DeleteMap(ctx context.Context, userID int64, mapID string) (DeletedMap, error) {
+	var deleted DeletedMap
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		m, err := findOwnMap(tx.Clauses(clause.Locking{Strength: "UPDATE"}), userID, mapID)
+		if err != nil {
+			return err
+		}
+		err = tx.Raw(`select user_id from map_access where map_id = @map
+			union select user_id from map_invites where map_id = @map`, map[string]any{"map": mapID}).Scan(&deleted.Users).Error
+		if err != nil {
+			return err
+		}
+		err = tx.Raw(`select g.id from generations g join chats c on c.id = g.chat_id
+			where c.map_id = ? and g.status in ('queued', 'running')`, mapID).Scan(&deleted.Jobs).Error
+		if err != nil {
+			return err
+		}
+		for _, rows := range []any{
+			&MapEdit{}, &MapChunk{}, &MapBlockEntity{}, &MapEntity{}, &MapVersion{}, &MapInvite{}, &MapMember{},
+		} {
+			if err := tx.Where("map_id = ?", mapID).Delete(rows).Error; err != nil {
+				return err
+			}
+		}
+		return tx.Model(&m).Update("deleted_at", time.Now()).Error
+	})
+	return deleted, err
+}
+
 // Invite invites an account of Keycloak and returns its user. They may have never logged in, so the
 // user is created here if needed. A second invite only starts the 24 hours again.
 func (s *Store) Invite(ctx context.Context, ownerID int64, mapID, keycloakID, name string) (int64, error) {
 	var invited int64
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if _, err := findOwnMap(tx, ownerID, mapID); err != nil {
+		if _, err := findOwnMap(keepMap(tx), ownerID, mapID); err != nil {
 			return err
 		}
 		user, err := saveUser(tx, keycloakID, name)

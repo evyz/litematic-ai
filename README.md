@@ -127,6 +127,7 @@ anything to fix one of its requests, or the number stops meaning anything.
 | GET | `/api/maps/{id}/edits` | history with authors, newest first, the number of the current edit and the `revision` |
 | POST | `/api/maps/{id}/edits` | change blocks in a selection, see below |
 | POST | `/api/maps/{id}/edits/goto` | undo or redo up to `{"number", "revision"}`, 0 is the imported file. 409 if the project has changed since that revision |
+| DELETE | `/api/maps/{id}` | delete the project for everyone, only for the owner |
 | GET | `/api/maps/{id}/members` | people of the project, for the owner also the sent invites |
 | DELETE | `/api/maps/{id}/members/{user}` | remove an editor, or leave |
 | POST | `/api/maps/{id}/invites` | invite `{"name"}`, only for the owner, 20 a minute |
