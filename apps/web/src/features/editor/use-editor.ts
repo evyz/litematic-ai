@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { applyEdit, getBuild, getHistory, goToEdit, placeBuild, type EditRequest, type History } from '@/lib/api'
+import { warnAboutOthers } from './history'
 import type { Box } from '@/world/selection'
 import type { World } from '@/world/world'
 
@@ -16,6 +17,8 @@ export function useEditor(world: World | null, mapId: string) {
   const [history, setHistory] = useState<History | null>(null)
   const [pending, setPending] = useState(false)
   const [placing, setPlacing] = useState<{ generation: string; rotation: number } | null>(null)
+  // An undo that would take back edits of other people waits for an answer.
+  const [question, setQuestion] = useState<{ text: string; number: number; revision: number } | null>(null)
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null)
   // The next click of the select tool sets the second corner.
   const secondCorner = useRef(false)
@@ -68,10 +71,30 @@ export function useEditor(world: World | null, mapId: string) {
     if (placing && !pending) void startPlacing(placing.generation, (placing.rotation + 1) % 4)
   }
 
-  const goTo = useCallback((number: number) => run(async () => {
-    if (history) await goToEdit(mapId, number, history.revision)
-    return null
-  }), [mapId, run, history])
+  const goTo = (number: number) => {
+    if (!history) return
+    const { revision } = history
+    const text = warnAboutOthers(history, number)
+    if (text) {
+      document.exitPointerLock() // the answer needs a cursor
+      setQuestion({ text, number, revision })
+    } else {
+      void run(async () => {
+        await goToEdit(mapId, number, revision)
+        return null
+      })
+    }
+  }
+
+  /** Uses the revision from the question: if the project has changed since then, the server refuses. */
+  const answer = (agreed: boolean) => {
+    setQuestion(null)
+    if (!agreed || !question) return
+    void run(async () => {
+      await goToEdit(mapId, question.number, question.revision)
+      return null
+    })
+  }
 
   const current = history?.current ?? 0
   const last = history?.edits[0]?.number ?? 0
@@ -122,7 +145,7 @@ export function useEditor(world: World | null, mapId: string) {
       if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyZ' || e.code === 'KeyY')) {
         e.preventDefault()
         const action = e.code === 'KeyY' || e.shiftKey ? redo : undo
-        void action?.()
+        action?.()
         return
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return
@@ -141,6 +164,6 @@ export function useEditor(world: World | null, mapId: string) {
   return {
     mapId, tool, setTool, selection, setSelection, block, setBlock,
     placing, startPlacing, stopPlacing, rotate,
-    history, undo, redo, goTo, edit, pending, message, setMessage, run,
+    history, undo, redo, goTo, question, answer, edit, pending, message, setMessage, run,
   }
 }

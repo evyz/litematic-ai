@@ -27,6 +27,8 @@ type MapEdit struct {
 	Operation edit.Request `gorm:"serializer:json" json:"operation"`
 	Changed   int          `json:"changed"`
 	CreatedAt time.Time    `json:"createdAt"`
+	Author    string       `gorm:"->" json:"author"`
+	Mine      bool         `gorm:"->" json:"mine"`
 }
 
 type MapEditChunk struct {
@@ -63,9 +65,10 @@ func lockMap(tx *gorm.DB, userID int64, id string) (Map, error) {
 }
 
 // Edits returns the history, newest first. Edits after current are undone.
-func (s *Store) Edits(ctx context.Context, mapID string) ([]MapEdit, error) {
+func (s *Store) Edits(ctx context.Context, userID int64, mapID string) ([]MapEdit, error) {
 	edits := []MapEdit{}
-	err := s.db.WithContext(ctx).Where("map_id = ?", mapID).
+	err := s.db.WithContext(ctx).Select("map_edits.*, users.name as author, map_edits.user_id = ? as mine", userID).
+		Joins("join users on users.id = map_edits.user_id").Where("map_id = ?", mapID).
 		Order("number desc").Limit(historyLimit).Find(&edits).Error
 	return edits, err
 }

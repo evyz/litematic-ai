@@ -124,7 +124,7 @@ anything to fix one of its requests, or the number stops meaning anything.
 | POST | `/api/maps` | multipart form: `file` with a `.litematic` and an optional `name` |
 | GET | `/api/maps/{id}` | project, palette and non-empty chunk columns |
 | GET | `/api/maps/{id}/blocks` | how many blocks of each type the project has |
-| GET | `/api/maps/{id}/edits` | history, newest first, the number of the current edit and the `revision` |
+| GET | `/api/maps/{id}/edits` | history with authors, newest first, the number of the current edit and the `revision` |
 | POST | `/api/maps/{id}/edits` | change blocks in a selection, see below |
 | POST | `/api/maps/{id}/edits/goto` | undo or redo up to `{"number", "revision"}`, 0 is the imported file. 409 if the project has changed since that revision |
 | GET | `/api/maps/{id}/members` | people of the project, for the owner also the sent invites |

@@ -120,7 +120,16 @@ export interface History {
   /** Changes with every edit, undo and redo. */
   revision: number
   /** Newest first. */
-  edits: { number: number; operation: EditRequest; changed: number; createdAt: string }[]
+  edits: HistoryEdit[]
+}
+
+export interface HistoryEdit {
+  number: number
+  operation: EditRequest
+  changed: number
+  createdAt: string
+  author: string
+  mine: boolean
 }
 
 export const getHistory = (id: string) => request<History>(`${mapPath(id)}/edits`)

@@ -9,6 +9,7 @@ import { useChats } from '@/features/chat/use-chats'
 import { DebugWindow } from '@/features/debug-window'
 import { Sidebar } from '@/features/editor/sidebar'
 import { Toolbar } from '@/features/editor/toolbar'
+import { UndoDialog } from '@/features/editor/undo-dialog'
 import { useEditor, type Editor } from '@/features/editor/use-editor'
 import { Avatars, usePeople } from '@/features/presence/avatars'
 import { InvitesButton } from '@/features/sharing/invites-button'
@@ -115,6 +116,7 @@ function Viewer({ map, onError }: { map: MapDetails; onError: (message: string) 
     <main className="relative h-dvh overflow-hidden select-none">
       <div ref={container} className="absolute inset-0" />
       {locked && <Crosshair />}
+      <UndoDialog editor={editor} />
       {world && (
         <div className="pointer-events-none absolute inset-0 flex flex-col justify-between gap-2 p-3 *:pointer-events-none">
           <div className={cn('flex flex-wrap items-start justify-end gap-2 *:pointer-events-auto', locked && 'invisible')}>

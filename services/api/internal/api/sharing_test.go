@@ -237,6 +237,10 @@ func testUndo[P any](t *testing.T, call caller[P], owner, editor P, path string,
 	type history struct {
 		Current  int
 		Revision int64
+		Edits    []struct {
+			Author string
+			Mine   bool
+		}
 	}
 	look := func(who P) (h history) {
 		t.Helper()
@@ -251,6 +255,12 @@ func testUndo[P any](t *testing.T, call caller[P], owner, editor P, path string,
 	seen := look(owner)
 	call(editor, "POST", path+"/edits", fill(6, "stone"), 200, nil)
 	undo(owner, seen, 409)
+	for i, who := range []P{owner, editor} {
+		edits := look(who).Edits
+		if edits[0].Author != "editor" || edits[1].Author != "owner" || edits[0].Mine != (i == 1) || edits[1].Mine != (i == 0) {
+			t.Fatalf("authors: %+v", edits[:2])
+		}
+	}
 
 	// The same number, but another edit: only the revision shows the difference.
 	seen = look(owner)

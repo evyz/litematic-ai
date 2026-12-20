@@ -66,7 +66,7 @@ func (s *server) listEdits(w http.ResponseWriter, r *http.Request, user store.Us
 	if !ok {
 		return
 	}
-	edits, err := s.store.Edits(r.Context(), m.ID)
+	edits, err := s.store.Edits(r.Context(), user.ID, m.ID)
 	if err != nil {
 		internalError(w, err)
 		return
