@@ -91,8 +91,8 @@ plan costs at most the reservation. Failure, cancellation and timeout release it
 For **Not enough tokens**, top up and select **Try again** in the chat.
 
 Run the integration tests of the wallet and of shared projects against a disposable Postgres database with schema
-creation privileges.
-Set PGHOST, PGPORT, PGUSER, PGPASSWORD and PGDATABASE, then run
+creation privileges and a disposable Redis 8.
+Set PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE and REDIS_URL, then run
 `cd services/api && DB_TEST=1 go test -count=1 -v ./internal/api -run Postgres`.
 Every test creates and drops its own schema.
 
@@ -143,7 +143,7 @@ anything to fix one of its requests, or the number stops meaning anything.
 | POST | `/api/generations/{id}/cancel` | cancel your waiting or running request |
 | GET, PUT | `/api/queue` | your requests in the queue, change their order with `{"ids"}` |
 | POST | `/api/maps/{id}/place` | put a build on the map: `{"generation", "at", "rotation"}` |
-| GET | `/ws` | WebSocket with chunks around the camera |
+| GET | `/ws` | WebSocket with chunks around the camera and cameras of other people |
 
 Mock checkout uses authenticated POST /api/wallet/payments to return a URL. The checkout posts
 JSON with paymentId and tokens to POST /api/payments/webhook with the hex HMAC-SHA256 of the raw
@@ -154,6 +154,9 @@ all connections of the owner to fetch it again, including on reconnect.
 Everything except login, registration and the signed webhook needs `Authorization: Bearer <token>`. In the WebSocket the client first sends
 `{"type": "auth", "token"}`, then `{"type": "camera.chunk", "mapId", "cx", "cz", "radius"}` each time
 the camera enters another chunk.
+
+`{"type": "camera.move", "position", "yaw", "pitch"}` shows your camera to others, up to 10 times a second. The server
+answers with `{"type": "peers", "peers": [...]}`: new poses, or `{"id", "left": true}` when somebody leaves.
 
 An edit has two opposite corners and either a block or rules:
 

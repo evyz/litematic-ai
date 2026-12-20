@@ -36,8 +36,9 @@ type server struct {
 
 // New also starts checking sessions in the background until ctx is done.
 func New(ctx context.Context, s *store.Store, q *queue.Queue, k *keycloak.Client, c *cache.Cache) http.Handler {
-	srv := &server{s, newHub(), q, k, c}
+	srv := &server{s, newHub(c), q, k, c}
 	go srv.watchSessions(ctx)
+	go c.WatchPresence(ctx, srv.hub.peerChanged)
 	q.OnChange = srv.hub.queueChanged
 	mux := http.NewServeMux()
 	s.OnWallet = srv.hub.walletChanged

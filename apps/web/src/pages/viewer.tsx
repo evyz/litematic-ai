@@ -10,6 +10,7 @@ import { DebugWindow } from '@/features/debug-window'
 import { Sidebar } from '@/features/editor/sidebar'
 import { Toolbar } from '@/features/editor/toolbar'
 import { useEditor, type Editor } from '@/features/editor/use-editor'
+import { Avatars, usePeople } from '@/features/presence/avatars'
 import { InvitesButton } from '@/features/sharing/invites-button'
 import { ShareDialog } from '@/features/sharing/share-dialog'
 import { loadSettings, saveSettings, SettingsPopover } from '@/features/viewer-settings'
@@ -59,6 +60,8 @@ function Viewer({ map, onError }: { map: MapDetails; onError: (message: string) 
   const [chat, setChat] = useState(() => innerWidth >= 1024)
   const editor = useEditor(world, map.id)
   const chats = useChats(world, map.id)
+  const { people, attention } = usePeople(world)
+  const followed = attention?.following && people.find((p) => p.userId === attention.userId)
 
   /** There is no space for two panels on a phone. */
   const toggle = (panel: 'chat' | 'sidebar') => {
@@ -114,13 +117,14 @@ function Viewer({ map, onError }: { map: MapDetails; onError: (message: string) 
       {locked && <Crosshair />}
       {world && (
         <div className="pointer-events-none absolute inset-0 flex flex-col justify-between gap-2 p-3 *:pointer-events-none">
-          <div className={cn('flex items-start gap-2 *:pointer-events-auto', locked && 'invisible')}>
-            <div className={cn(panel, 'mr-auto flex min-w-0 items-center gap-1 p-1 pr-3')}>
+          <div className={cn('flex flex-wrap items-start justify-end gap-2 *:pointer-events-auto', locked && 'invisible')}>
+            <div className={cn(panel, 'mr-auto flex max-w-full min-w-0 items-center gap-1 p-1 pr-3')}>
               <Button asChild variant="ghost" size="icon" aria-label="Back to projects">
                 <Link to="/"><ArrowLeftIcon /></Link>
               </Button>
               <h1 className="truncate text-sm font-medium">{map.name}</h1>
             </div>
+            <Avatars world={world} people={people} attention={attention} />
             <Button
               variant="outline" aria-pressed={chat}
               className="bg-background/85 dark:bg-background/85" onClick={() => toggle('chat')}
@@ -153,6 +157,11 @@ function Viewer({ map, onError }: { map: MapDetails; onError: (message: string) 
               <Sidebar editor={editor} mapName={map.name} />
             </div>
           </div>
+          {followed && (
+            <p role="status" className={cn(panel, 'mx-auto px-3 py-1.5 text-sm')}>
+              Following <strong className="font-medium">{followed.name}</strong>, move to stop
+            </p>
+          )}
           {editor.placing && (
             <div className={cn(panel, 'mx-auto flex items-center gap-2 p-1 pl-3 text-sm *:pointer-events-auto')}>
               Click a block to place the build on it

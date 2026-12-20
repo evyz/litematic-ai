@@ -1,6 +1,13 @@
 import type { CameraPose } from '@/lib/saved-cameras'
+import type { Person } from './people'
 
 export type ConnectionStatus = 'connecting' | 'online' | 'offline'
+
+/** The person whose place we are at, until we move ourselves. */
+export interface Attention {
+  userId: number
+  following: boolean
+}
 
 interface WorldEventMap {
   /** Key of the block under the cursor. */
@@ -16,6 +23,9 @@ interface WorldEventMap {
   wallet: []
   /** Invites, members or the list of projects may have changed. */
   access: []
+  /** Other people who have the project open. */
+  people: [people: Person[]]
+  attention: [attention: Attention | null]
   error: [code: string, message: string]
 }
 

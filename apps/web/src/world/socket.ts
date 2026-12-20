@@ -1,5 +1,7 @@
 import { parseChunkFrame, type Chunk } from './chunks'
+import type { CameraPose } from '@/lib/saved-cameras'
 import type { ConnectionStatus } from './events'
+import type { Peer } from './people'
 
 export interface CameraChunk {
   cx: number
@@ -13,6 +15,7 @@ type ServerMessage =
   | { type: 'wallet' }
   | { type: 'access' }
   | { type: 'queue' }
+  | { type: 'peers'; peers: Peer[] }
   | { type: 'error'; code: string; message: string }
 
 interface Handlers {
@@ -22,6 +25,7 @@ interface Handlers {
   onWallet: () => void
   onAccess: () => void
   onQueue: () => void
+  onPeers: (peers: Peer[]) => void
   onStatus: (status: ConnectionStatus) => void
   onError: (code: string, message: string) => void
 }
@@ -30,6 +34,7 @@ interface Handlers {
 export class ChunkSocket {
   private socket!: WebSocket
   private camera: CameraChunk | null = null
+  private pose: CameraPose | null = null
   private retryDelay = 1000
   private retryTimer?: ReturnType<typeof setTimeout>
   private closed = false
@@ -50,6 +55,7 @@ export class ChunkSocket {
       socket.send(JSON.stringify({ type: 'auth', token: this.token }))
       // The server starts from scratch, so after a reconnect it sends everything around again.
       if (this.camera) this.sendCamera(this.camera)
+      if (this.pose) this.sendPose(this.pose)
       this.handlers.onStatus('online')
     }
     socket.onmessage = ({ data }: MessageEvent<ArrayBuffer | string>) => {
@@ -65,6 +71,7 @@ export class ChunkSocket {
       if (message.type === 'wallet') return this.handlers.onWallet()
       if (message.type === 'access') this.handlers.onAccess()
       if (message.type === 'queue') this.handlers.onQueue()
+      if (message.type === 'peers') this.handlers.onPeers(message.peers)
       if (message.type !== 'error') return
       // Trying again will not help here.
       if (message.code === 'unauthorized' || message.code === 'not_found') this.close()
@@ -85,6 +92,16 @@ export class ChunkSocket {
 
   private sendCamera(camera: CameraChunk) {
     this.socket.send(JSON.stringify({ type: 'camera.chunk', mapId: this.mapId, ...camera }))
+  }
+
+  /** Shows others where we are. The project must be open already, so call moveTo first. */
+  showPose(pose: CameraPose) {
+    this.pose = pose
+    if (this.socket.readyState === WebSocket.OPEN) this.sendPose(pose)
+  }
+
+  private sendPose(pose: CameraPose) {
+    this.socket.send(JSON.stringify({ type: 'camera.move', ...pose }))
   }
 
   close() {

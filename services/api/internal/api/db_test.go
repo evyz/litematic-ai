@@ -48,6 +48,16 @@ func testStore(t *testing.T, ctx context.Context) (*store.Store, *sql.DB) {
 	return s, db
 }
 
+// testRedis is required together with DB_TEST, otherwise the test of presence would be skipped silently.
+func testRedis(t *testing.T) *cache.Cache {
+	t.Helper()
+	c, err := cache.Open(os.Getenv("REDIS_URL"))
+	if err != nil {
+		t.Fatal("REDIS_URL: ", err)
+	}
+	return c
+}
+
 // noRedis points to a closed port: everything has to work without Redis, only without limits.
 func noRedis(t *testing.T) *cache.Cache {
 	t.Helper()

@@ -2,13 +2,14 @@ import * as THREE from 'three'
 import type { MapDetails } from '@/lib/api'
 import type { CameraPose } from '@/lib/saved-cameras'
 import { blockIndex, chunkKey, shouldKeep, type Chunk } from './chunks'
-import { Events } from './events'
+import { Events, type Attention } from './events'
 import { Ghost, type BuildPreview } from './ghost'
 import { KeyboardAdapter } from './input/keyboard'
 import { PointerAdapter } from './input/pointer'
 import { InputState } from './input/state'
 import { compilePalette, type TextureRequest } from './mesher/compile'
 import type { FromWorker, ToWorker } from './mesher/worker'
+import { People, samePose } from './people'
 import { raycast, type Hit } from './raycast'
 import { createSectionMeshes, type LayerKind, type Materials } from './render/geometry'
 import { createMaterials } from './render/materials'
@@ -56,6 +57,8 @@ interface LoadedChunk extends Chunk {
 const RADIANS_PER_PIXEL = 0.00025 // at sensitivity 1
 const TARGET_DISTANCE = 100
 const REPORT_CAMERA_EVERY = 500 // milliseconds
+const SHOW_POSE_EVERY = 100
+const VISIT_DISTANCE = 5 // blocks behind the person, so that they are in view
 const MAX_PITCH = Math.PI / 2 - 0.01
 
 /** The 3D world. It knows nothing about React: the interface listens to its events. */
@@ -78,6 +81,11 @@ export class World {
   private readonly socket: ChunkSocket
   private readonly outline: THREE.LineSegments<THREE.EdgesGeometry, THREE.LineBasicMaterial>
   private readonly selection = new SelectionBox()
+  private readonly people = new People((people) => {
+    if (this.attention && !people.some((p) => p.userId === this.attention!.userId)) this.setAttention(null)
+    this.events.emit('people', people)
+  })
+  private attention: Attention | null = null
   private ghost: Ghost | null = null
   private readonly chunks = new Map<string, LoadedChunk>()
   private textures: THREE.DataArrayTexture | null = null
@@ -89,6 +97,7 @@ export class World {
   private fps = { value: 0, frames: 0, since: 0 }
   private lastPosition = ''
   private lastReport = { time: 0, pose: '' }
+  private lastShown: { time: number; pose: CameraPose | null } = { time: 0, pose: null }
   private lastTarget: string | null = null
   private cameraChunk: { cx: number; cz: number } | null = null
   private disposed = false
@@ -113,7 +122,7 @@ export class World {
       new THREE.LineBasicMaterial({ color: '#000000' }),
     )
     this.outline.visible = false
-    this.scene.add(this.outline, this.selection.object)
+    this.scene.add(this.outline, this.selection.object, this.people.object)
 
     this.keyboard = new KeyboardAdapter(this.input)
     this.pointer = new PointerAdapter(
@@ -129,7 +138,7 @@ export class World {
     this.worker.onmessage = ({ data }: MessageEvent<FromWorker>) => this.showMesh(data)
     this.setPalette(map.palette)
 
-    if (camera) this.restoreCamera(camera)
+    if (camera) this.setPose(camera)
     else this.placeCamera(map)
     this.socket = new ChunkSocket(map.id, token, {
       onChunk: (chunk) => this.loadChunk(chunk),
@@ -138,9 +147,12 @@ export class World {
       onWallet: () => this.events.emit('wallet'),
       onAccess: () => this.events.emit('access'),
       onQueue: () => this.events.emit('queue'),
+      onPeers: (peers) => this.people.update(peers),
       onStatus: (status) => {
         // Sections could become empty while we were offline, and the server does not send empty ones.
         if (status === 'online') this.unloadAll()
+        // The server sends everyone again, and while offline we do not know who is there.
+        this.people.clear()
         this.events.emit('connection', status)
       },
       onError: (code, message) => this.events.emit('error', code, message),
@@ -152,6 +164,20 @@ export class World {
 
   lockPointer() {
     void this.pointer.lock()
+  }
+
+  /** Goes to a person. The second time follows them, the third time stops. */
+  visit(userId: number) {
+    const pose = this.people.poseOf(userId)
+    if (!pose) return
+    if (this.attention?.userId === userId) {
+      this.setAttention(this.attention.following ? null : { userId, following: true })
+      return
+    }
+    this.setPose(pose)
+    this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ')
+    this.camera.translateZ(VISIT_DISTANCE)
+    this.setAttention({ userId, following: false })
   }
 
   showSelection(box: Box | null) {
@@ -217,6 +243,7 @@ export class World {
     for (const chunk of this.chunks.values()) this.removeMeshes(chunk)
     this.chunks.clear()
     this.showGhost(null)
+    this.people.clear()
     this.selection.dispose()
     this.outline.geometry.dispose()
     this.outline.material.dispose()
@@ -282,14 +309,32 @@ export class World {
     this.pitch = -0.9
   }
 
-  private restoreCamera({ position, yaw, pitch }: CameraPose) {
+  private setPose({ position, yaw, pitch }: CameraPose) {
     this.camera.position.set(...position)
     this.yaw = yaw
     this.pitch = THREE.MathUtils.clamp(pitch, -MAX_PITCH, MAX_PITCH)
   }
 
+  private pose(): CameraPose {
+    return { position: this.camera.position.toArray(), yaw: this.yaw, pitch: this.pitch }
+  }
+
+  private setAttention(attention: Attention | null) {
+    if (attention === this.attention) return
+    this.attention = attention
+    this.events.emit('attention', attention)
+  }
+
+  private showPose(time: number) {
+    if (time - this.lastShown.time < SHOW_POSE_EVERY) return
+    const pose = this.pose()
+    if (this.lastShown.pose && samePose(pose, this.lastShown.pose)) return
+    this.lastShown = { time, pose }
+    this.socket.showPose(pose)
+  }
+
   private reportCamera() {
-    const pose: CameraPose = { position: this.camera.position.toArray(), yaw: this.yaw, pitch: this.pitch }
+    const pose = this.pose()
     const key = JSON.stringify(pose)
     if (key === this.lastReport.pose) return
     this.lastReport.pose = key
@@ -341,7 +386,9 @@ export class World {
     const delta = Math.min((time - this.lastFrame) / 1000, 0.1)
     this.lastFrame = time
     this.countFrame(time)
+    this.people.animate(delta, this.camera.position)
     this.moveCamera(delta)
+    this.showPose(time)
     if (time - this.lastReport.time >= REPORT_CAMERA_EVERY) {
       this.lastReport.time = time
       this.reportCamera()
@@ -359,6 +406,8 @@ export class World {
 
   private moveCamera(delta: number) {
     const { look, move } = this.input
+    if (look.x || look.y || move.x || move.y || move.z) this.setAttention(null)
+    if (this.attention?.following) this.setPose(this.people.poseOf(this.attention.userId)!)
     const sensitivity = this.settings.sensitivity * RADIANS_PER_PIXEL
     this.yaw -= look.x * sensitivity
     this.pitch = THREE.MathUtils.clamp(this.pitch - look.y * sensitivity, -MAX_PITCH, MAX_PITCH)

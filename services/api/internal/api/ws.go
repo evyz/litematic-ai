@@ -15,6 +15,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/evyz/litematic-ai/services/api/internal/cache"
 	"github.com/evyz/litematic-ai/services/api/internal/store"
 	"github.com/evyz/litematic-ai/services/api/internal/world"
 )
@@ -32,16 +33,20 @@ type clientMessage struct {
 	CX     int    `json:"cx"`
 	CZ     int    `json:"cz"`
 	Radius int    `json:"radius"`
+	pose
 }
 
 type column struct{ cx, cz int }
 
 // chunkStream is one WebSocket connection: it sends columns around the camera.
 type chunkStream struct {
-	store  *store.Store
-	hub    *hub
-	conn   *websocket.Conn
-	userID int64
+	store *store.Store
+	hub   *hub
+	conn  *websocket.Conn
+	// Context of the whole connection.
+	ctx      context.Context
+	userID   int64
+	userName string
 	// Hash of the session token, see sessionEnded.
 	session []byte
 	mapID   string
@@ -54,6 +59,9 @@ type chunkStream struct {
 
 	cancel context.CancelFunc
 	done   chan struct{}
+
+	// Nil until a project is open.
+	presence *presence
 }
 
 // hub knows who looks at which map.
@@ -61,10 +69,16 @@ type hub struct {
 	mu      sync.Mutex
 	clients map[*chunkStream]context.Context
 	streams map[string]map[*chunkStream]context.Context
+
+	cache    *cache.Cache
+	presence map[string]map[*presence]bool
 }
 
-func newHub() *hub {
-	return &hub{clients: make(map[*chunkStream]context.Context), streams: map[string]map[*chunkStream]context.Context{}}
+func newHub(c *cache.Cache) *hub {
+	return &hub{
+		clients: map[*chunkStream]context.Context{}, streams: map[string]map[*chunkStream]context.Context{},
+		cache: c, presence: map[string]map[*presence]bool{},
+	}
 }
 
 func (h *hub) join(ctx context.Context, mapID string, c *chunkStream) {
@@ -176,7 +190,7 @@ func (s *server) websocket(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	stream := &chunkStream{store: s.store, hub: s.hub, conn: conn, sent: map[column]bool{}}
+	stream := &chunkStream{store: s.store, hub: s.hub, conn: conn, ctx: ctx, sent: map[column]bool{}}
 	session, err := s.store.SessionByToken(ctx, msg.Token)
 	if msg.Type != "auth" || errors.Is(err, store.ErrUnauthorized) {
 		stream.sendError(ctx, "unauthorized", "login required")
@@ -188,7 +202,7 @@ func (s *server) websocket(w http.ResponseWriter, r *http.Request) {
 		conn.Close(websocket.StatusInternalError, "internal error")
 		return
 	}
-	stream.userID, stream.session = session.UserID, session.TokenHash
+	stream.userID, stream.userName, stream.session = session.UserID, session.User.Name, session.TokenHash
 	s.hub.mu.Lock()
 	s.hub.clients[stream] = ctx
 	s.hub.mu.Unlock()
@@ -200,15 +214,20 @@ func (s *server) websocket(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			break
 		}
-		if msg.Type != "camera.chunk" {
-			stream.stopSending()
-			stream.sendError(ctx, "bad_request", "unknown message type")
-			continue
+		switch {
+		case msg.Type == "camera.chunk":
+			stream.moveTo(ctx, msg)
+		case msg.Type == "camera.move" && msg.pose.valid():
+			if stream.presence != nil {
+				stream.presence.move(msg.pose)
+			}
+		default:
+			stream.sendError(ctx, "bad_request", "unknown message")
 		}
-		stream.moveTo(ctx, msg)
 	}
 	cancel()
 	stream.stopSending()
+	stream.stopPresence()
 	s.hub.leave(stream.mapID, stream)
 }
 
@@ -240,6 +259,7 @@ func (c *chunkStream) moveTo(ctx context.Context, msg clientMessage) {
 		return
 	}
 	if msg.MapID != c.mapID {
+		c.stopPresence()
 		// Join first: an edit made after the palette is read must not be missed.
 		c.hub.leave(c.mapID, c)
 		c.setMap(msg.MapID)
@@ -255,6 +275,7 @@ func (c *chunkStream) moveTo(ctx context.Context, msg clientMessage) {
 			}
 			return
 		}
+		c.startPresence(ctx)
 	}
 	c.forget(msg.CX, msg.CZ, msg.Radius)
 
