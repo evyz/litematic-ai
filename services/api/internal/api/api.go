@@ -83,10 +83,12 @@ type mapSummary struct {
 	Name        string    `json:"name"`
 	DataVersion int       `json:"dataVersion"`
 	CreatedAt   time.Time `json:"createdAt"`
+	Owner       string    `json:"owner"`
+	Mine        bool      `json:"mine"`
 }
 
-func summary(m store.Map) mapSummary {
-	return mapSummary{m.ID, m.Name, m.DataVersion, m.CreatedAt}
+func summary(m store.Map, user store.User) mapSummary {
+	return mapSummary{m.ID, m.Name, m.DataVersion, m.CreatedAt, m.Owner, m.UserID == user.ID}
 }
 
 func (s *server) listMaps(w http.ResponseWriter, r *http.Request, user store.User) {
@@ -97,13 +99,13 @@ func (s *server) listMaps(w http.ResponseWriter, r *http.Request, user store.Use
 	}
 	out := make([]mapSummary, len(maps))
 	for i, m := range maps {
-		out[i] = summary(m)
+		out[i] = summary(m, user)
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *server) getMap(w http.ResponseWriter, r *http.Request, user store.User) {
-	m, ok := s.ownMap(w, r, user)
+	m, ok := s.openMap(w, r, user)
 	if !ok {
 		return
 	}
@@ -116,7 +118,7 @@ func (s *server) getMap(w http.ResponseWriter, r *http.Request, user store.User)
 		mapSummary
 		Palette []string       `json:"palette"`
 		Columns []store.Column `json:"columns"`
-	}{summary(m), m.Palette, columns})
+	}{summary(m, user), m.Palette, columns})
 }
 
 // importMap accepts a multipart form: the .litematic in "file" and an optional project "name".

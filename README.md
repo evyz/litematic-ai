@@ -2,7 +2,8 @@
 
 A web editor for Minecraft builds (`.litematic`) with AI generation.
 
-Work in progress: v0.6, the first version with AI. See the [plan](docs/plan.md) (in Russian).
+Work in progress: v0.6, the first version with AI. See the [plan](docs/plan.md) and the
+[diagrams](docs/architecture.md) of how the services work together (both in Russian).
 
 ## Layout
 
@@ -89,10 +90,11 @@ underestimate input. Use a provider that returns prompt and completion usage. Mi
 plan costs at most the reservation. Failure, cancellation and timeout release it without charge.
 For **Not enough tokens**, top up and select **Try again** in the chat.
 
-Run the integration test against a disposable Postgres database with schema creation privileges.
+Run the integration tests of the wallet and of shared projects against a disposable Postgres database with schema
+creation privileges.
 Set PGHOST, PGPORT, PGUSER, PGPASSWORD and PGDATABASE, then run
-`cd services/api && WALLET_TEST=1 go test -count=1 -v ./internal/api -run Wallet`.
-The test creates and drops its own schema.
+`cd services/api && DB_TEST=1 go test -count=1 -v ./internal/api -run Postgres`.
+Every test creates and drops its own schema.
 
 ### Evals
 
@@ -118,21 +120,21 @@ anything to fix one of its requests, or the number stops meaning anything.
 | POST | `/api/auth/login` | `{"name", "password"}` → `{"token"}`, the name may be an e-mail |
 | POST | `/api/auth/register` | `{"name", "email", "password"}` → `{"token"}` |
 | POST | `/api/auth/logout` | end this session |
-| GET | `/api/maps` | list of projects |
+| GET | `/api/maps` | own projects and those shared with you |
 | POST | `/api/maps` | multipart form: `file` with a `.litematic` and an optional `name` |
 | GET | `/api/maps/{id}` | project, palette and non-empty chunk columns |
 | GET | `/api/maps/{id}/blocks` | how many blocks of each type the project has |
-| GET | `/api/maps/{id}/edits` | history, newest first, and the number of the current edit |
+| GET | `/api/maps/{id}/edits` | history, newest first, the number of the current edit and the `revision` |
 | POST | `/api/maps/{id}/edits` | change blocks in a selection, see below |
-| POST | `/api/maps/{id}/edits/goto` | undo or redo up to `{"number"}`, 0 is the imported file |
+| POST | `/api/maps/{id}/edits/goto` | undo or redo up to `{"number", "revision"}`, 0 is the imported file. 409 if the project has changed since that revision |
 | GET | `/api/maps/{id}/versions` | saved `.litematic` files |
 | POST | `/api/maps/{id}/versions` | export the current state as a new version |
 | GET | `/api/maps/{id}/versions/{number}/file` | download a version |
-| GET, POST | `/api/maps/{id}/chats` | list chats, start one with `{"prompt"}` |
+| GET, POST | `/api/maps/{id}/chats` | list chats of everyone in the project, start one with `{"prompt"}` |
 | GET | `/api/chats/{id}` | a chat with its requests and answers |
-| POST | `/api/chats/{id}/generations` | the next `{"prompt"}` in a chat |
+| POST | `/api/chats/{id}/generations` | the next `{"prompt"}` in a chat, only for its author |
 | GET | `/api/generations/{id}/blocks` | blocks of a finished build, `?rotation=` is 0 to 3 |
-| POST | `/api/generations/{id}/cancel` | cancel a waiting or running request |
+| POST | `/api/generations/{id}/cancel` | cancel your waiting or running request |
 | GET, PUT | `/api/queue` | your requests in the queue, change their order with `{"ids"}` |
 | POST | `/api/maps/{id}/place` | put a build on the map: `{"generation", "at", "rotation"}` |
 | GET | `/ws` | WebSocket with chunks around the camera |

@@ -54,7 +54,9 @@ export function ProjectsPage() {
               <Card className="transition-colors hover:bg-accent">
                 <CardHeader>
                   <CardTitle className="truncate" title={map.name}>{map.name}</CardTitle>
-                  <CardDescription>{dateFormat.format(new Date(map.createdAt))}</CardDescription>
+                  <CardDescription className="truncate">
+                    {!map.mine && `by ${map.owner} · `}{dateFormat.format(new Date(map.createdAt))}
+                  </CardDescription>
                 </CardHeader>
               </Card>
             </Link>

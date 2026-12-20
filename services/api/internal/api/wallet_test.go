@@ -4,12 +4,10 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -22,9 +20,6 @@ import (
 )
 
 func TestWalletPostgres(t *testing.T) {
-	if os.Getenv("WALLET_TEST") != "1" {
-		t.Skip("set WALLET_TEST=1 and PG* for a test database")
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	must := func(err error) {
@@ -33,24 +28,7 @@ func TestWalletPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	admin, err := sql.Open("pgx", "")
-	must(err)
-	defer admin.Close()
-	schema := "wallet_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	_, err = admin.Exec("create schema " + schema)
-	must(err)
-	defer admin.Exec("drop schema " + schema + " cascade")
-	t.Setenv("PGOPTIONS", "-c search_path="+schema)
-	s, err := store.Open(ctx)
-	must(err)
-	db, err := sql.Open("pgx", "")
-	must(err)
-	defer db.Close()
-	var current string
-	must(db.QueryRow("select current_schema()").Scan(&current))
-	if current != schema {
-		t.Fatal(current)
-	}
+	s, db := testStore(t, ctx)
 	var keycloakID string
 	must(db.QueryRow("select keycloak_id from users where name='test'").Scan(&keycloakID))
 	token, err := s.CreateSession(ctx, keycloakID, "test", "")
@@ -66,7 +44,7 @@ func TestWalletPostgres(t *testing.T) {
 		t.Helper()
 		var ok bool
 		err := db.QueryRow(`select balance=coalesce((select sum(tokens) from wallet_entries where user_id=u.id),0)
-and reserved=coalesce((select sum(reserved_tokens) from generations g join chats c on c.id=g.chat_id join maps m on m.id=c.map_id where m.user_id=u.id and status in ('running','queued')),0)
+and reserved=coalesce((select sum(reserved_tokens) from generations g join chats c on c.id=g.chat_id where c.user_id=u.id and status in ('running','queued')),0)
 and reserved<=balance from users u where id=$1`, u.ID).Scan(&ok)
 		if err != nil || !ok {
 			t.Errorf("wallet invariant failed: %v", err)

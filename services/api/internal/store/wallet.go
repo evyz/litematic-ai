@@ -54,7 +54,7 @@ coalesce(sum(tokens) filter(where kind='topup'),0) added from wallet_entries whe
 g.prompt,g.input_tokens,g.output_tokens,m.name as project`).
 			Joins("left join generations g on g.id=e.generation_id").
 			Joins("left join chats c on c.id=g.chat_id").
-			Joins("left join maps m on m.id=c.map_id and m.user_id=e.user_id").
+			Joins("left join maps m on m.id=c.map_id").
 			Where("e.user_id=?", id)
 		if before > 0 {
 			q = q.Where("e.id < ?", before)
@@ -92,7 +92,7 @@ func (s *Store) walletTx(ctx context.Context, id int64, fn func(*gorm.DB, Wallet
 	var changed bool
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var w Wallet
-		if err := tx.Table("users").Select("balance,reserved").Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=?", id).Take(&w).Error; err != nil {
+		if err := tx.Table("users").Select("balance,reserved").Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).Where("id=?", id).Take(&w).Error; err != nil {
 			return err
 		}
 		var err error

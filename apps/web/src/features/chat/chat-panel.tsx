@@ -68,7 +68,12 @@ export function ChatPanel({ chats, mapId, onPlace }: Props) {
       </div>
 
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-      {inChat && (
+      {open && !open.mine && (
+        <p className="text-xs text-muted-foreground">
+          Only {open.author} can write here. You can place the builds or start your own chat.
+        </p>
+      )}
+      {inChat && (!openId || open?.mine) && (
         <Composer
           key={openId ?? 'new'} disabled={low || busy || chats.sending}
           placeholder={!wallet ? 'Checking balance...' : low ? `Top up to ${MIN_TOKENS.toLocaleString('en')} available tokens to send` : busy ? 'Wait for the answer, or start a new chat' : openId ? 'What should be changed?' : 'For example: a small oak tree'}
@@ -86,6 +91,7 @@ export function ChatPanel({ chats, mapId, onPlace }: Props) {
 function ChatList({ chats: { chats, queue, select, move, cancel }, mapId }: { chats: Chats; mapId: string }) {
   if (!chats) return <p className="text-xs text-muted-foreground">Loading…</p>
   const waiting = queue.jobs.filter((j) => j.status === 'queued')
+  const authors = [...new Set(chats.map((c) => c.author))] // own chats come first
   const statusOf = (chatId: string) => queue.jobs.find((j) => j.chatId === chatId)?.status
   return (
     <div className="grid gap-4">
@@ -124,17 +130,28 @@ function ChatList({ chats: { chats, queue, select, move, cancel }, mapId }: { ch
         </div>
       )}
       {chats.length ? (
-        <ul>
-          {chats.map(({ id, title }) => (
-            <li key={id}>
-              <button type="button" onClick={() => select(id)} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted">
-                <span className="min-w-0 flex-1 truncate">{title}</span>
-                {statusOf(id) === 'running' && <LoaderCircleIcon aria-label="Generating" className="size-3.5 shrink-0 animate-spin" />}
-                {statusOf(id) === 'queued' && <span className="shrink-0 text-xs text-muted-foreground">In queue</span>}
-              </button>
-            </li>
-          ))}
-        </ul>
+        authors.map((author) => {
+          const own = chats.filter((c) => c.author === author)
+          return (
+            <section key={author} className="grid gap-1">
+              {/* Nothing to tell apart while the user is alone. */}
+              {(authors.length > 1 || !own[0]!.mine) && (
+                <h3 className="truncate text-xs font-medium text-muted-foreground">{own[0]!.mine ? 'Your chats' : author}</h3>
+              )}
+              <ul>
+                {own.map(({ id, title }) => (
+                  <li key={id}>
+                    <button type="button" onClick={() => select(id)} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted">
+                      <span className="min-w-0 flex-1 truncate">{title}</span>
+                      {statusOf(id) === 'running' && <LoaderCircleIcon aria-label="Generating" className="size-3.5 shrink-0 animate-spin" />}
+                      {statusOf(id) === 'queued' && <span className="shrink-0 text-xs text-muted-foreground">In queue</span>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )
+        })
       ) : (
         <p className="text-xs text-muted-foreground">Describe a tree, a house or a tower in a new chat, and place the result on the map.</p>
       )}
@@ -162,8 +179,8 @@ function Messages({ chats, onPlace }: { chats: Chats; onPlace: (id: string) => v
           <p className="ml-6 justify-self-end rounded-lg bg-muted px-3 py-2 break-words whitespace-pre-wrap select-text">{g.prompt}</p>
           <Answer
             generation={g} job={queue.jobs.find((j) => j.id === g.id)} online={queue.online}
-            onCancel={() => void cancel(g.id)} onPlace={() => onPlace(g.id)}
-            onRetry={g === last ? () => void send(g.prompt) : undefined}
+            onCancel={open.mine ? () => void cancel(g.id) : undefined} onPlace={() => onPlace(g.id)}
+            onRetry={open.mine && g === last ? () => void send(g.prompt) : undefined}
           />
         </div>
       ))}
@@ -176,14 +193,15 @@ interface AnswerProps {
   generation: Generation
   job?: Job
   online: boolean
-  onCancel: () => void
+  /** Only for the author, like onRetry. */
+  onCancel?: () => void
   onPlace: () => void
   onRetry?: () => void
 }
 
 function Answer({ generation: g, job, online, onCancel, onPlace, onRetry }: AnswerProps) {
   const retry = onRetry && <Button size="xs" variant="outline" onClick={onRetry}>Try again</Button>
-  const cancel = <Button size="xs" variant="ghost" onClick={onCancel}>Cancel</Button>
+  const cancel = onCancel && <Button size="xs" variant="ghost" onClick={onCancel}>Cancel</Button>
   switch (g.status) {
     case 'queued':
       return <Status text={online ? (job ? placeText(job) : 'In queue') : 'Waiting for the AI'}>{cancel}</Status>

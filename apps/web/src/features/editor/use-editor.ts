@@ -36,10 +36,11 @@ export function useEditor(world: World | null, mapId: string) {
     try {
       const text = await action()
       setMessage(text ? { text, error: false } : null)
-      await refresh()
     } catch (e) {
       setMessage({ text: (e as Error).message, error: true })
     } finally {
+      // After an error too: maybe somebody else has changed the project.
+      await refresh()
       setPending(false)
     }
   }, [refresh])
@@ -68,16 +69,16 @@ export function useEditor(world: World | null, mapId: string) {
   }
 
   const goTo = useCallback((number: number) => run(async () => {
-    await goToEdit(mapId, number)
+    if (history) await goToEdit(mapId, number, history.revision)
     return null
-  }), [mapId, run])
+  }), [mapId, run, history])
 
   const current = history?.current ?? 0
   const last = history?.edits[0]?.number ?? 0
   const undo = !pending && current > 0 ? () => goTo(current - 1) : null
   const redo = !pending && current < last ? () => goTo(current + 1) : null
 
-  // Edits can also come from another tab.
+  // Edits can also come from another tab or another person.
   useEffect(() => {
     void refresh()
     return world?.subscribe('edited', () => void refresh())

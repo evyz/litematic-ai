@@ -29,7 +29,11 @@ type Map struct {
 	DataVersion int
 	Palette     []string `gorm:"serializer:json"`
 	EditNumber  int
-	CreatedAt   time.Time
+	// Revision changes with every edit, undo and redo.
+	Revision int64
+	// Owner is the name of the user, only Maps and Map fill it.
+	Owner     string `gorm:"->"`
+	CreatedAt time.Time
 }
 
 type MapChunk struct {
@@ -160,16 +164,24 @@ type Column struct {
 	MaxCY int `json:"maxCy" gorm:"column:max_cy"`
 }
 
+// mapAccess is a condition on maps: the user owns the project or is its member.
+const mapAccess = "maps.id in (select map_id from map_access where user_id = ?)"
+
+func withOwner(db *gorm.DB) *gorm.DB {
+	return db.Select("maps.*, users.name as owner").Joins("join users on users.id = maps.user_id")
+}
+
+// Maps returns the user's own projects and those shared with them.
 func (s *Store) Maps(ctx context.Context, userID int64) ([]Map, error) {
 	var maps []Map
-	err := s.db.WithContext(ctx).Omit("palette").Where("user_id = ?", userID).
-		Order("created_at desc").Find(&maps).Error
+	err := withOwner(s.db.WithContext(ctx)).Omit("palette").Where(mapAccess, userID).
+		Order("maps.created_at desc").Find(&maps).Error
 	return maps, err
 }
 
-// Map returns ErrNotFound both for a missing map and for a map of another user.
+// Map returns ErrNotFound both for a missing map and for one the user has no access to.
 func (s *Store) Map(ctx context.Context, userID int64, id string) (Map, error) {
-	return findMap(s.db.WithContext(ctx), userID, id)
+	return findMap(withOwner(s.db.WithContext(ctx)), userID, id)
 }
 
 type BlockCount struct {
@@ -212,7 +224,7 @@ func findMap(db *gorm.DB, userID int64, id string) (Map, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return m, ErrNotFound
 	}
-	err := db.Where("id = ? and user_id = ?", id, userID).Take(&m).Error
+	err := db.Where("maps.id = ?", id).Where(mapAccess, userID).Take(&m).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return m, ErrNotFound
 	}

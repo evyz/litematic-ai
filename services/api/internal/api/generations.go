@@ -29,11 +29,11 @@ func readPrompt(w http.ResponseWriter, r *http.Request) (string, bool) {
 }
 
 func (s *server) listChats(w http.ResponseWriter, r *http.Request, user store.User) {
-	m, ok := s.ownMap(w, r, user)
+	m, ok := s.openMap(w, r, user)
 	if !ok {
 		return
 	}
-	chats, err := s.store.Chats(r.Context(), m.ID)
+	chats, err := s.store.Chats(r.Context(), user.ID, m.ID)
 	if err != nil {
 		internalError(w, err)
 		return
@@ -51,6 +51,7 @@ func (s *server) createChat(w http.ResponseWriter, r *http.Request, user store.U
 		mapError(w, err)
 		return
 	}
+	chat.Author, chat.Mine = user.Name, true
 	s.queue.Changed()
 	writeJSON(w, http.StatusCreated, chat)
 }

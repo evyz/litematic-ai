@@ -12,8 +12,8 @@ import (
 	"github.com/evyz/litematic-ai/services/api/internal/store"
 )
 
-// ownMap loads the map from the path and answers with an error if the user has no such map.
-func (s *server) ownMap(w http.ResponseWriter, r *http.Request, user store.User) (store.Map, bool) {
+// openMap loads the map from the path and answers with an error if the user has no access to it.
+func (s *server) openMap(w http.ResponseWriter, r *http.Request, user store.User) (store.Map, bool) {
 	m, err := s.store.Map(r.Context(), user.ID, r.PathValue("id"))
 	if err != nil {
 		mapError(w, err)
@@ -26,11 +26,14 @@ func mapError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "not found")
+	case errors.Is(err, store.ErrNotAuthor):
+		writeError(w, http.StatusForbidden, "forbidden", err.Error())
 	case errors.Is(err, store.ErrTooLarge), errors.Is(err, store.ErrExport):
 		writeError(w, http.StatusUnprocessableEntity, "unprocessable", err.Error())
 	case errors.Is(err, store.ErrFunds):
 		writeError(w, http.StatusPaymentRequired, "insufficient_tokens", err.Error())
-	case errors.Is(err, store.ErrChatBusy), errors.Is(err, store.ErrQueueFull), errors.Is(err, errNotReady):
+	case errors.Is(err, store.ErrChatBusy), errors.Is(err, store.ErrQueueFull), errors.Is(err, errNotReady),
+		errors.Is(err, store.ErrHistoryChanged):
 		writeError(w, http.StatusConflict, "conflict", err.Error())
 	default:
 		internalError(w, err)
@@ -46,7 +49,7 @@ func readJSON(w http.ResponseWriter, r *http.Request, body any) bool {
 }
 
 func (s *server) listBlocks(w http.ResponseWriter, r *http.Request, user store.User) {
-	m, ok := s.ownMap(w, r, user)
+	m, ok := s.openMap(w, r, user)
 	if !ok {
 		return
 	}
@@ -59,7 +62,7 @@ func (s *server) listBlocks(w http.ResponseWriter, r *http.Request, user store.U
 }
 
 func (s *server) listEdits(w http.ResponseWriter, r *http.Request, user store.User) {
-	m, ok := s.ownMap(w, r, user)
+	m, ok := s.openMap(w, r, user)
 	if !ok {
 		return
 	}
@@ -68,7 +71,7 @@ func (s *server) listEdits(w http.ResponseWriter, r *http.Request, user store.Us
 		internalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"current": m.EditNumber, "edits": edits})
+	writeJSON(w, http.StatusOK, map[string]any{"current": m.EditNumber, "revision": m.Revision, "edits": edits})
 }
 
 func (s *server) createEdit(w http.ResponseWriter, r *http.Request, user store.User) {
@@ -87,12 +90,15 @@ func (s *server) createEdit(w http.ResponseWriter, r *http.Request, user store.U
 }
 
 func (s *server) goToEdit(w http.ResponseWriter, r *http.Request, user store.User) {
-	var body struct{ Number int }
+	var body struct {
+		Number   int
+		Revision int64
+	}
 	if !readJSON(w, r, &body) {
 		return
 	}
 	id := r.PathValue("id")
-	change, err := s.store.GoTo(r.Context(), user.ID, id, body.Number)
+	change, err := s.store.GoTo(r.Context(), user.ID, id, body.Number, body.Revision)
 	s.finishChange(w, id, change, err)
 }
 
@@ -108,7 +114,7 @@ func (s *server) finishChange(w http.ResponseWriter, mapID string, change store.
 }
 
 func (s *server) listVersions(w http.ResponseWriter, r *http.Request, user store.User) {
-	m, ok := s.ownMap(w, r, user)
+	m, ok := s.openMap(w, r, user)
 	if !ok {
 		return
 	}
@@ -130,7 +136,7 @@ func (s *server) createVersion(w http.ResponseWriter, r *http.Request, user stor
 }
 
 func (s *server) downloadVersion(w http.ResponseWriter, r *http.Request, user store.User) {
-	m, ok := s.ownMap(w, r, user)
+	m, ok := s.openMap(w, r, user)
 	if !ok {
 		return
 	}

@@ -30,15 +30,20 @@ const (
 
 var (
 	ErrChatBusy  = errors.New("this chat is still waiting for an answer")
+	ErrNotAuthor = errors.New("only the author can write to this chat")
 	ErrQueueFull = errors.New("you already have 5 requests in the queue")
 )
 
 type Chat struct {
 	ID        string    `gorm:"default:gen_random_uuid()" json:"id"`
 	MapID     string    `json:"mapId"`
+	UserID    int64     `json:"-"`
 	Title     string    `json:"title"`
 	CreatedAt time.Time `json:"-"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	// Author is a name. Only the author writes to the chat and pays, others read it and place its builds.
+	Author string `gorm:"->" json:"author"`
+	Mine   bool   `gorm:"->" json:"mine"`
 }
 
 type Generation struct {
@@ -96,20 +101,26 @@ type Result struct {
 	Attempts     int             `json:"attempts"`
 }
 
-// Chats returns chats of a project, the last used first.
-func (s *Store) Chats(ctx context.Context, mapID string) ([]Chat, error) {
+func withAuthor(db *gorm.DB, userID int64) *gorm.DB {
+	return db.Select("chats.*, users.name as author, chats.user_id = ? as mine", userID).
+		Joins("join users on users.id = chats.user_id")
+}
+
+// Chats returns chats of a project: first the user's own, then the others, the last used first.
+func (s *Store) Chats(ctx context.Context, userID int64, mapID string) ([]Chat, error) {
 	chats := []Chat{}
-	err := s.db.WithContext(ctx).Where("map_id = ?", mapID).
-		Order("updated_at desc").Limit(chatLimit).Find(&chats).Error
+	err := withAuthor(s.db.WithContext(ctx), userID).Where("map_id = ?", mapID).
+		Order("mine desc, updated_at desc").Limit(chatLimit).Find(&chats).Error
 	return chats, err
 }
 
+// findChat finds a chat in any project the user can open.
 func findChat(db *gorm.DB, userID int64, id string) (Chat, error) {
 	var chat Chat
 	if _, err := uuid.Parse(id); err != nil {
 		return chat, ErrNotFound
 	}
-	err := db.Where("id = ? and map_id in (select id from maps where user_id = ?)", id, userID).Take(&chat).Error
+	err := db.Where("chats.id = ? and map_id in (select map_id from map_access where user_id = ?)", id, userID).Take(&chat).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return chat, ErrNotFound
 	}
@@ -117,7 +128,7 @@ func findChat(db *gorm.DB, userID int64, id string) (Chat, error) {
 }
 
 func (s *Store) Chat(ctx context.Context, userID int64, id string) (Chat, []Generation, error) {
-	chat, err := findChat(s.db.WithContext(ctx), userID, id)
+	chat, err := findChat(withAuthor(s.db.WithContext(ctx), userID), userID, id)
 	if err != nil {
 		return chat, nil, err
 	}
@@ -126,17 +137,18 @@ func (s *Store) Chat(ctx context.Context, userID int64, id string) (Chat, []Gene
 	return chat, generations, err
 }
 
+// Generation finds a request in any project the user can open.
 func (s *Store) Generation(ctx context.Context, userID int64, id string) (Generation, error) {
-	return findGeneration(s.db.WithContext(ctx), userID, id)
+	return findGeneration(s.db.WithContext(ctx).Where(`chat_id in (
+		select c.id from chats c join map_access a on a.map_id = c.map_id where a.user_id = ?)`, userID), id)
 }
 
-func findGeneration(db *gorm.DB, userID int64, id string) (Generation, error) {
+func findGeneration(db *gorm.DB, id string) (Generation, error) {
 	var g Generation
 	if _, err := uuid.Parse(id); err != nil {
 		return g, ErrNotFound
 	}
-	err := db.Where(`id = ? and chat_id in (
-		select c.id from chats c join maps m on m.id = c.map_id where m.user_id = ?)`, id, userID).Take(&g).Error
+	err := db.Where("id = ?", id).Take(&g).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return g, ErrNotFound
 	}
@@ -145,7 +157,7 @@ func findGeneration(db *gorm.DB, userID int64, id string) (Generation, error) {
 
 // StartChat creates a chat in a project together with its first request.
 func (s *Store) StartChat(ctx context.Context, userID int64, mapID, prompt string) (Chat, error) {
-	chat := Chat{MapID: mapID, Title: title(prompt)}
+	chat := Chat{MapID: mapID, UserID: userID, Title: title(prompt)}
 	err := s.reserve(ctx, userID, func(tx *gorm.DB, budget int64) error {
 		if _, err := findMap(tx, userID, mapID); err != nil {
 			return err
@@ -164,6 +176,9 @@ func (s *Store) Continue(ctx context.Context, userID int64, chatID, prompt strin
 		chat, err := findChat(tx.Clauses(clause.Locking{Strength: "UPDATE"}), userID, chatID)
 		if err != nil {
 			return err
+		}
+		if chat.UserID != userID {
+			return ErrNotAuthor
 		}
 		var active int64
 		err = tx.Model(&Generation{}).Where("chat_id = ? and status in ('queued', 'running')", chatID).Count(&active).Error
@@ -202,8 +217,8 @@ func (s *Store) reserve(ctx context.Context, userID int64, create func(*gorm.DB,
 
 func enqueue(tx *gorm.DB, budget, userID int64, chatID, prompt string) error {
 	var active int64
-	err := tx.Raw(`select count(*) from generations g join chats c on c.id = g.chat_id join maps m on m.id = c.map_id
-		where m.user_id = ? and g.status in ('queued', 'running')`, userID).Scan(&active).Error
+	err := tx.Raw(`select count(*) from generations g join chats c on c.id = g.chat_id
+		where c.user_id = ? and g.status in ('queued', 'running')`, userID).Scan(&active).Error
 	if err != nil {
 		return err
 	}
@@ -235,7 +250,7 @@ func jobs(db *gorm.DB, userID int64) ([]Job, error) {
 			from generations where status in ('queued', 'running')
 		) g
 		join chats c on c.id = g.chat_id join maps m on m.id = c.map_id
-		where m.user_id = ? order by g.ahead`, userID).Scan(&out).Error
+		where c.user_id = ? order by g.ahead`, userID).Scan(&out).Error
 	return out, err
 }
 
@@ -278,7 +293,7 @@ func (s *Store) Reorder(ctx context.Context, userID int64, ids []string) error {
 	})
 }
 
-// Cancel returns whether a worker was already busy with the request.
+// Cancel works only for the author. It returns whether a worker was already busy with the request.
 func (s *Store) Cancel(ctx context.Context, userID int64, id string) (wasRunning bool, err error) {
 	return s.settle(ctx, userID, id, map[string]any{"status": StatusCanceled}, nil)
 }
@@ -347,17 +362,19 @@ func (s *Store) Finish(ctx context.Context, r Result) error {
 	return err
 }
 
-// Resolve ownership without row locks. Always lock the wallet before the generation.
+// The author of the chat pays, even if they have lost access to the project meanwhile.
+// Find them without row locks. Always lock the wallet before the generation.
 func (s *Store) settle(ctx context.Context, userID int64, id string, values map[string]any, cutoff *time.Time) (bool, error) {
 	if userID == 0 {
-		res := s.db.WithContext(ctx).Raw(`select m.user_id from generations g join chats c on c.id=g.chat_id join maps m on m.id=c.map_id where g.id=?`, id).Scan(&userID)
+		res := s.db.WithContext(ctx).Raw(`select c.user_id from generations g join chats c on c.id=g.chat_id where g.id=?`, id).Scan(&userID)
 		if res.Error != nil || res.RowsAffected == 0 {
 			return false, res.Error
 		}
 	}
 	running := false
 	err := s.walletTx(ctx, userID, func(tx *gorm.DB, w Wallet) (bool, error) {
-		g, err := findGeneration(tx.Clauses(clause.Locking{Strength: "UPDATE"}), userID, id)
+		g, err := findGeneration(tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("chat_id in (select id from chats where user_id = ?)", userID), id)
 		if err != nil {
 			return false, err
 		}

@@ -15,11 +15,15 @@ import (
 // ErrTooLarge means that the edit would make the build impossible to export.
 var ErrTooLarge = errors.New("the build would become too large")
 
+// ErrHistoryChanged means that somebody has changed the map after the user looked at its history.
+var ErrHistoryChanged = errors.New("somebody has just changed the project, try again")
+
 const historyLimit = 200
 
 type MapEdit struct {
 	MapID     string       `gorm:"primaryKey" json:"-"`
 	Number    int          `gorm:"primaryKey;autoIncrement:false" json:"number"`
+	UserID    int64        `json:"-"`
 	Operation edit.Request `gorm:"serializer:json" json:"operation"`
 	Changed   int          `json:"changed"`
 	CreatedAt time.Time    `json:"createdAt"`
@@ -52,9 +56,10 @@ type Change struct {
 	Chunks  []world.ChunkPos
 }
 
-// lockMap makes edits of one map go one after another.
+// lockMap makes edits of one map go one after another. NO KEY, here and in walletTx, lets other rows
+// refer to the locked one. Otherwise an edit and a new chat could wait for each other forever.
 func lockMap(tx *gorm.DB, userID int64, id string) (Map, error) {
-	return findMap(tx.Clauses(clause.Locking{Strength: "UPDATE"}), userID, id)
+	return findMap(tx.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}), userID, id)
 }
 
 // Edits returns the history, newest first. Edits after current are undone.
@@ -142,7 +147,7 @@ func (s *Store) ApplyEdit(ctx context.Context, userID int64, mapID string, reque
 		if err := tx.Where("map_id = ? and number > ?", mapID, m.EditNumber).Delete(&MapEdit{}).Error; err != nil {
 			return err
 		}
-		row := MapEdit{MapID: mapID, Number: number, Operation: request, Changed: change.Changed}
+		row := MapEdit{MapID: mapID, Number: number, UserID: userID, Operation: request, Changed: change.Changed}
 		if err := tx.Create(&row).Error; err != nil {
 			return err
 		}
@@ -158,7 +163,8 @@ func (s *Store) ApplyEdit(ctx context.Context, userID int64, mapID string, reque
 
 		change.Current = number
 		m.EditNumber, m.Palette = number, palette.Keys
-		columns := []string{"edit_number"}
+		m.Revision++
+		columns := []string{"edit_number", "revision"}
 		if len(palette.Keys) > oldPalette {
 			columns = append(columns, "palette")
 		}
@@ -216,13 +222,17 @@ func removeBlockEntities(
 }
 
 // GoTo undoes or redoes edits, so that the map looks as right after the edit with this number.
-// 0 is the imported file.
-func (s *Store) GoTo(ctx context.Context, userID int64, mapID string, number int) (Change, error) {
+// 0 is the imported file. The revision is the one the user has seen: otherwise an undo could also
+// take back an edit that somebody else has made a moment ago.
+func (s *Store) GoTo(ctx context.Context, userID int64, mapID string, number int, revision int64) (Change, error) {
 	var change Change
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		m, err := lockMap(tx, userID, mapID)
 		if err != nil {
 			return err
+		}
+		if revision != m.Revision {
+			return ErrHistoryChanged
 		}
 		change = Change{Current: m.EditNumber}
 		if number == m.EditNumber {
@@ -250,7 +260,7 @@ func (s *Store) GoTo(ctx context.Context, userID int64, mapID string, number int
 			return err
 		}
 		change.Current = number
-		return tx.Model(&m).Update("edit_number", number).Error
+		return tx.Model(&m).Updates(map[string]any{"edit_number": number, "revision": m.Revision + 1}).Error
 	})
 	return change, err
 }

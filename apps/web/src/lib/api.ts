@@ -6,6 +6,9 @@ export interface MapSummary {
   name: string
   dataVersion: number
   createdAt: string
+  /** Name of the owner. */
+  owner: string
+  mine: boolean
 }
 
 export interface MapDetails extends MapSummary {
@@ -114,6 +117,8 @@ export interface EditRequest {
 export interface History {
   /** Edits with a bigger number are undone. 0 is the imported file. */
   current: number
+  /** Changes with every edit, undo and redo. */
+  revision: number
   /** Newest first. */
   edits: { number: number; operation: EditRequest; changed: number; createdAt: string }[]
 }
@@ -123,7 +128,9 @@ export const getHistory = (id: string) => request<History>(`${mapPath(id)}/edits
 export const applyEdit = (id: string, edit: EditRequest) =>
   post<{ current: number; changed: number }>(`${mapPath(id)}/edits`, edit)
 
-export const goToEdit = (id: string, number: number) => post<{ current: number }>(`${mapPath(id)}/edits/goto`, { number })
+/** Fails if somebody has changed the project since this revision. */
+export const goToEdit = (id: string, number: number, revision: number) =>
+  post<{ current: number }>(`${mapPath(id)}/edits/goto`, { number, revision })
 
 export interface Version {
   number: number
@@ -151,6 +158,9 @@ export interface Chat {
   id: string
   title: string
   updatedAt: string
+  /** Only the author can write, others can place the builds. */
+  author: string
+  mine: boolean
 }
 
 export interface Generation {
