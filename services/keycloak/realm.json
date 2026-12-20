@@ -40,6 +40,12 @@
       "email": "test@example.com",
       "enabled": true,
       "credentials": [{ "type": "password", "value": "test", "temporary": false }]
+    },
+    {
+      "username": "test2",
+      "email": "test2@example.com",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "test2", "temporary": false }]
     }
   ],
   "components": {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { BoxIcon, LogOutIcon } from 'lucide-react'
 import { Link } from 'react-router'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -7,6 +7,8 @@ import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/ca
 import { Skeleton } from '@/components/ui/skeleton'
 import { AccountBar } from '@/features/wallet/profile'
 import { NewProjectDialog } from '@/features/new-project-dialog'
+import { InvitesButton } from '@/features/sharing/invites-button'
+import { useAccessChange } from '@/features/sharing/use-access'
 import { listMaps, logout, type MapSummary } from '@/lib/api'
 
 const dateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' })
@@ -15,19 +17,20 @@ export function ProjectsPage() {
   const [maps, setMaps] = useState<MapSummary[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    const abort = new AbortController()
-    listMaps(abort.signal).then(setMaps, (e: Error) => {
-      if (!abort.signal.aborted) setError(e.message)
-    })
-    return () => abort.abort()
+  const refresh = useCallback(() => {
+    listMaps().then((next) => {
+      setMaps(next)
+      setError(null)
+    }, (e: Error) => setError(e.message))
   }, [])
+  useAccessChange(null, refresh)
 
   return (
     <main className="mx-auto w-full max-w-5xl p-4 sm:p-8">
       <header className="mb-8 flex flex-wrap items-center gap-2">
         <h1 className="mr-auto text-2xl font-semibold">Projects</h1>
         <AccountBar />
+        <InvitesButton />
         <NewProjectDialog />
         <Button variant="ghost" size="icon" aria-label="Log out" title="Log out" onClick={logout}>
           <LogOutIcon />

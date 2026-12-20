@@ -25,7 +25,7 @@ evals: env
 
 # Run the API outside Docker, against the other services from compose
 api: env
-	PAYMENTS_WEBHOOK_URL=http://host.docker.internal:8080/api/payments/webhook docker compose up -d --wait postgres rabbitmq payments keycloak
+	PAYMENTS_WEBHOOK_URL=http://host.docker.internal:8080/api/payments/webhook docker compose up -d --wait postgres rabbitmq payments keycloak redis
 	docker compose stop api
 	cd services/api && set -a && . ../../.env && . ./.env && set +a && go run .
 

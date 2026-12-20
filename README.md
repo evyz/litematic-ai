@@ -40,7 +40,7 @@ Blocks use generated textures until a texture pack is added, see [apps/web/asset
 
 ## Accounts
 
-Log in with `test` / `test` or sign up. Accounts and passwords are kept by Keycloak, but users never see it:
+Log in with `test` / `test` or `test2` / `test2`, or sign up. Accounts and passwords are kept by Keycloak, but users never see it:
 the forms are ours, and only the API talks to it. The browser gets our own session token.
 
 Admin console: http://127.0.0.1:8085, name and password are `KEYCLOAK_ADMIN*` in `.env`. To ban someone choose the
@@ -127,6 +127,12 @@ anything to fix one of its requests, or the number stops meaning anything.
 | GET | `/api/maps/{id}/edits` | history, newest first, the number of the current edit and the `revision` |
 | POST | `/api/maps/{id}/edits` | change blocks in a selection, see below |
 | POST | `/api/maps/{id}/edits/goto` | undo or redo up to `{"number", "revision"}`, 0 is the imported file. 409 if the project has changed since that revision |
+| GET | `/api/maps/{id}/members` | people of the project, for the owner also the sent invites |
+| DELETE | `/api/maps/{id}/members/{user}` | remove an editor, or leave |
+| POST | `/api/maps/{id}/invites` | invite `{"name"}`, only for the owner, 20 a minute |
+| DELETE | `/api/maps/{id}/invites/{invite}` | take an invite back |
+| GET | `/api/invites` | invites that wait for your answer, they expire in 24 hours |
+| POST | `/api/invites/{id}/accept`, `/decline` | answer an invite |
 | GET | `/api/maps/{id}/versions` | saved `.litematic` files |
 | POST | `/api/maps/{id}/versions` | export the current state as a new version |
 | GET | `/api/maps/{id}/versions/{number}/file` | download a version |

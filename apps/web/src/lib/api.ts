@@ -86,7 +86,7 @@ export async function register(name: string, email: string, password: string) {
   localStorage.setItem(TOKEN_KEY, token)
 }
 
-export const listMaps = (signal: AbortSignal) => request<MapSummary[]>('/maps', { signal })
+export const listMaps = () => request<MapSummary[]>('/maps')
 
 const mapPath = (id: string) => `/maps/${encodeURIComponent(id)}`
 
@@ -229,3 +229,31 @@ export const createPayment = () => post<{ url: string }>('/wallet/payments')
 
 export const getSpending = (zone: string, signal: AbortSignal) =>
   request<{ day: string; tokens: number }[]>('/wallet/spending?zone=' + encodeURIComponent(zone), { signal })
+
+export interface Members {
+  /** Id of the user who asks. */
+  me: number
+  members: { id: number; name: string; owner: boolean }[]
+  /** Only for the owner. */
+  invites: { id: string; name: string; expiresAt: string }[]
+}
+
+export interface Invite {
+  id: string
+  mapId: string
+  mapName: string
+  owner: string
+  expiresAt: string
+}
+
+export const getMembers = (mapId: string) => request<Members>(`${mapPath(mapId)}/members`)
+export const invite = (mapId: string, name: string) => post<void>(`${mapPath(mapId)}/invites`, { name })
+export const revokeInvite = (mapId: string, id: string) =>
+  request<void>(`${mapPath(mapId)}/invites/${id}`, { method: 'DELETE' })
+/** The owner removes an editor, or an editor leaves. */
+export const removeMember = (mapId: string, userId: number) =>
+  request<void>(`${mapPath(mapId)}/members/${userId}`, { method: 'DELETE' })
+
+export const listInvites = () => request<Invite[]>('/invites')
+export const acceptInvite = (id: string) => post<{ mapId: string }>(`/invites/${id}/accept`)
+export const declineInvite = (id: string) => post<{ mapId: string }>(`/invites/${id}/decline`)

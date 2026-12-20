@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { CoinsIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Link } from "react-router"
-import { createPayment, endSession, getToken, getWallet, type Wallet } from '@/lib/api'
+import { onAccountEvent } from '@/lib/account-events'
+import { createPayment, getWallet, type Wallet } from '@/lib/api'
 import type { World } from '@/world/world'
 
 export function useWallet(world: World | null) {
@@ -24,32 +25,10 @@ export function useWallet(world: World | null) {
   useEffect(() => {
     void refresh()
     if (!world) {
-      let socket: WebSocket
-      let timer: ReturnType<typeof setTimeout>
-      let closed = false
-      let delay = 1000
-      const connect = () => {
-        socket = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws')
-        socket.onopen = () => socket.send(JSON.stringify({ type: 'auth', token: getToken() }))
-        socket.onmessage = (event) => {
-          const message = JSON.parse(event.data)
-          if (message.type === 'error' && message.code === 'unauthorized') endSession()
-          if (message.type === 'wallet') {
-            delay = 1000
-            void refresh()
-          }
-        }
-        socket.onclose = () => {
-          if (!closed) timer = setTimeout(connect, delay)
-          delay = Math.min(delay * 2, 15000)
-        }
-      }
-      connect()
+      const stop = onAccountEvent('wallet', () => void refresh())
       return () => {
-        closed = true
         sequence.current++
-        clearTimeout(timer)
-        socket.close()
+        stop()
       }
     }
     const stop = world?.subscribe('wallet', refresh)

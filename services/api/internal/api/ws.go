@@ -94,6 +94,32 @@ func (h *hub) mapChanged(mapID string, chunks []world.ChunkPos) {
 	}
 }
 
+// accessChanged tells one user, and everyone who has the project open, to ask again for invites,
+// members and the list of projects.
+func (h *hub) accessChanged(mapID string, userID int64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c, ctx := range h.clients {
+		if _, open := h.streams[mapID][c]; open || c.userID == userID {
+			go c.write(ctx, websocket.MessageText, []byte(`{"type":"access"}`))
+		}
+	}
+}
+
+// removed closes the project for a user who is not its member any more.
+func (h *hub) removed(mapID string, userID int64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c, ctx := range h.streams[mapID] {
+		if c.userID == userID {
+			go func() {
+				c.sendError(ctx, "not_found", "You no longer have access to this project")
+				c.conn.Close(websocket.StatusPolicyViolation, "no access")
+			}()
+		}
+	}
+}
+
 func (h *hub) walletChanged(id int64) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

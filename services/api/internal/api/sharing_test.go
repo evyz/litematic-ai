@@ -28,7 +28,7 @@ func TestSharingPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	handler := New(ctx, s, queue.New(s, ""), keycloak.New("", ""))
+	handler := New(ctx, s, queue.New(s, ""), keycloak.New("", ""), noRedis(t))
 
 	type person struct {
 		token string

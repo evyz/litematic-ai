@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/evyz/litematic-ai/services/api/internal/cache"
 	"github.com/evyz/litematic-ai/services/api/internal/store"
 )
 
@@ -45,4 +46,14 @@ func testStore(t *testing.T, ctx context.Context) (*store.Store, *sql.DB) {
 		t.Fatal(current)
 	}
 	return s, db
+}
+
+// noRedis points to a closed port: everything has to work without Redis, only without limits.
+func noRedis(t *testing.T) *cache.Cache {
+	t.Helper()
+	c, err := cache.Open("redis://127.0.0.1:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
 }

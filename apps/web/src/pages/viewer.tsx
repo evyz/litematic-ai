@@ -10,6 +10,8 @@ import { DebugWindow } from '@/features/debug-window'
 import { Sidebar } from '@/features/editor/sidebar'
 import { Toolbar } from '@/features/editor/toolbar'
 import { useEditor, type Editor } from '@/features/editor/use-editor'
+import { InvitesButton } from '@/features/sharing/invites-button'
+import { ShareDialog } from '@/features/sharing/share-dialog'
 import { loadSettings, saveSettings, SettingsPopover } from '@/features/viewer-settings'
 import { endSession, getMap, getToken, type MapDetails } from '@/lib/api'
 import { loadCamera, saveCamera } from '@/lib/saved-cameras'
@@ -131,6 +133,8 @@ function Viewer({ map, onError }: { map: MapDetails; onError: (message: string) 
             >
               <PanelRightIcon />
             </Button>
+            <ShareDialog map={map} world={world} className="bg-background/85 dark:bg-background/85" />
+            <InvitesButton world={world} className="bg-background/85 dark:bg-background/85" />
             <SettingsPopover settings={settings} onChange={setSettings} />
           </div>
           <div className="relative flex min-h-0 flex-1 items-start gap-2">

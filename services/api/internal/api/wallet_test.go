@@ -60,7 +60,7 @@ and reserved<=balance from users u where id=$1`, u.ID).Scan(&ok)
 		}
 	}
 	t.Setenv("PAYMENTS_MOCK", "false")
-	handler := New(ctx, s, queue.New(s, ""), keycloak.New("", ""))
+	handler := New(ctx, s, queue.New(s, ""), keycloak.New("", ""), noRedis(t))
 	post := func(path, body, key string, want int) string {
 		t.Helper()
 		r := httptest.NewRequest("POST", "/api/"+path, strings.NewReader(body))
@@ -84,7 +84,7 @@ and reserved<=balance from users u where id=$1`, u.ID).Scan(&ok)
 	t.Log("mock disabled: 404/404, insufficient funds: 402")
 	t.Setenv("PAYMENTS_MOCK", "true")
 	t.Setenv("PAYMENTS_SECRET", "key")
-	handler = New(ctx, s, queue.New(s, ""), keycloak.New("", ""))
+	handler = New(ctx, s, queue.New(s, ""), keycloak.New("", ""), noRedis(t))
 	server := httptest.NewServer(handler)
 	defer server.Close()
 	read := func(c *websocket.Conn) {

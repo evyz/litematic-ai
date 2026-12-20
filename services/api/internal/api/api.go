@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/evyz/litematic-ai/services/api/internal/cache"
 	"github.com/evyz/litematic-ai/services/api/internal/keycloak"
 	"github.com/evyz/litematic-ai/services/api/internal/litematic"
 	"github.com/evyz/litematic-ai/services/api/internal/queue"
@@ -30,16 +31,18 @@ type server struct {
 	hub      *hub
 	queue    *queue.Queue
 	keycloak *keycloak.Client
+	cache    *cache.Cache
 }
 
 // New also starts checking sessions in the background until ctx is done.
-func New(ctx context.Context, s *store.Store, q *queue.Queue, k *keycloak.Client) http.Handler {
-	srv := &server{s, newHub(), q, k}
+func New(ctx context.Context, s *store.Store, q *queue.Queue, k *keycloak.Client, c *cache.Cache) http.Handler {
+	srv := &server{s, newHub(), q, k, c}
 	go srv.watchSessions(ctx)
 	q.OnChange = srv.hub.queueChanged
 	mux := http.NewServeMux()
 	s.OnWallet = srv.hub.walletChanged
 	srv.walletRoutes(mux)
+	srv.memberRoutes(mux)
 	mux.HandleFunc("GET /healthz", srv.health)
 	mux.HandleFunc("POST /api/auth/login", srv.login)
 	mux.HandleFunc("POST /api/auth/register", srv.register)

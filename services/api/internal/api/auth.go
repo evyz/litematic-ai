@@ -189,7 +189,7 @@ func (s *server) rejectSession(ctx context.Context, session store.Session) error
 	}
 	// Before the session is deleted: if this fails, the next check tries again.
 	if !active {
-		if err := s.cancelJobs(ctx, session.UserID); err != nil {
+		if err := s.cancelJobs(ctx, session.UserID, ""); err != nil {
 			return err
 		}
 	}
@@ -197,12 +197,16 @@ func (s *server) rejectSession(ctx context.Context, session store.Session) error
 	return s.endSession(ctx, session)
 }
 
-func (s *server) cancelJobs(ctx context.Context, userID int64) error {
+// cancelJobs cancels requests of the user in one project, or in all of them if mapID is empty.
+func (s *server) cancelJobs(ctx context.Context, userID int64, mapID string) error {
 	jobs, err := s.store.Jobs(ctx, userID)
 	if err != nil {
 		return err
 	}
 	for _, job := range jobs {
+		if mapID != "" && job.MapID != mapID {
+			continue
+		}
 		wasRunning, err := s.store.Cancel(ctx, userID, job.ID)
 		if err != nil {
 			return err

@@ -14,6 +14,8 @@ interface WorldEventMap {
   /** The queue of AI requests has changed. */
   queue: []
   wallet: []
+  /** Invites, members or the list of projects may have changed. */
+  access: []
   error: [code: string, message: string]
 }
 

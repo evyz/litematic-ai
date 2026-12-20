@@ -24,6 +24,7 @@ var (
 	// ErrRejected means a wrong password, or a session that has ended.
 	ErrRejected = errors.New("rejected by Keycloak")
 	ErrDisabled = errors.New("account is disabled")
+	ErrNotFound = errors.New("no such account")
 	ErrTaken    = errors.New("name or e-mail is taken")
 	ErrInvalid  = errors.New("name, e-mail or password is not allowed")
 )
@@ -117,6 +118,31 @@ func (c *Client) Active(ctx context.Context, userID string) (bool, error) {
 	}
 	err = json.Unmarshal(body, &user)
 	return user.Enabled, err
+}
+
+type Account struct {
+	ID      string `json:"id"`
+	Name    string `json:"username"`
+	Enabled bool   `json:"enabled"`
+}
+
+// Find looks for an account by its exact name. A disabled one counts as missing.
+func (c *Client) Find(ctx context.Context, name string) (Account, error) {
+	status, body, err := c.admin(ctx, http.MethodGet, "/users?"+url.Values{"username": {name}, "exact": {"true"}}.Encode(), nil)
+	if err != nil {
+		return Account{}, err
+	}
+	if status != http.StatusOK {
+		return Account{}, unexpected(status, body)
+	}
+	var accounts []Account
+	if err := json.Unmarshal(body, &accounts); err != nil {
+		return Account{}, err
+	}
+	if len(accounts) != 1 || !accounts[0].Enabled {
+		return Account{}, ErrNotFound
+	}
+	return accounts[0], nil
 }
 
 type tokens struct {

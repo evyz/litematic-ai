@@ -11,6 +11,7 @@ type ServerMessage =
   | { type: 'palette'; palette: string[] }
   | { type: 'edited' }
   | { type: 'wallet' }
+  | { type: 'access' }
   | { type: 'queue' }
   | { type: 'error'; code: string; message: string }
 
@@ -19,6 +20,7 @@ interface Handlers {
   onPalette: (palette: string[]) => void
   onEdited: () => void
   onWallet: () => void
+  onAccess: () => void
   onQueue: () => void
   onStatus: (status: ConnectionStatus) => void
   onError: (code: string, message: string) => void
@@ -61,6 +63,7 @@ export class ChunkSocket {
       if (message.type === 'palette') this.handlers.onPalette(message.palette)
       if (message.type === 'edited') this.handlers.onEdited()
       if (message.type === 'wallet') return this.handlers.onWallet()
+      if (message.type === 'access') this.handlers.onAccess()
       if (message.type === 'queue') this.handlers.onQueue()
       if (message.type !== 'error') return
       // Trying again will not help here.

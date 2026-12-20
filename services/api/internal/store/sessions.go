@@ -39,12 +39,7 @@ func (s *Store) CreateSession(ctx context.Context, keycloakID, name, refreshToke
 	rand.Read(raw)
 	token := hex.EncodeToString(raw)
 	return token, s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		user := User{KeycloakID: keycloakID, Name: name}
-		// An admin may have renamed the account.
-		err := tx.Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: "keycloak_id"}},
-			DoUpdates: clause.AssignmentColumns([]string{"name"}),
-		}).Create(&user).Error
+		user, err := saveUser(tx, keycloakID, name)
 		if err != nil {
 			return err
 		}
@@ -52,6 +47,15 @@ func (s *Store) CreateSession(ctx context.Context, keycloakID, name, refreshToke
 			TokenHash: hashToken(token), UserID: user.ID, RefreshToken: refreshToken, ExpiresAt: time.Now().Add(sessionTTL),
 		}).Error
 	})
+}
+
+// saveUser creates the user of a Keycloak account, or updates the name: an admin may have changed it.
+func saveUser(tx *gorm.DB, keycloakID, name string) (User, error) {
+	user := User{KeycloakID: keycloakID, Name: name}
+	return user, tx.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "keycloak_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"name"}),
+	}).Create(&user).Error
 }
 
 func (s *Store) SessionByToken(ctx context.Context, token string) (Session, error) {
