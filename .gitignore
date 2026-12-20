@@ -24,3 +24,6 @@ Thumbs.db
 .idea/
 .vscode/
 .claude/settings.local.json
+
+# Database dumps for moving to another machine
+backup/
