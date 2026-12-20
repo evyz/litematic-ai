@@ -143,7 +143,12 @@ anything to fix one of its requests, or the number stops meaning anything.
 | GET | `/api/generations/{id}/blocks` | blocks of a finished build, `?rotation=` is 0 to 3 |
 | POST | `/api/generations/{id}/cancel` | cancel your waiting or running request |
 | GET, PUT | `/api/queue` | your requests in the queue, change their order with `{"ids"}` |
-| POST | `/api/maps/{id}/place` | put a build on the map: `{"generation", "at", "rotation"}` |
+| POST | `/api/maps/{id}/place` | put a build on the map: `{"generation", "at", "rotation"}`. It becomes a group |
+| GET | `/api/maps/{id}/groups` | placed builds that can be moved |
+| GET | `/api/maps/{id}/groups/at` | the build at `?x=&y=&z=` |
+| GET | `/api/maps/{id}/groups/{group}/blocks` | its blocks as they are now, `?rotation=` is 0 to 3 |
+| POST | `/api/maps/{id}/groups/{group}/move` | `{"placement", "at", "rotation"}`, what was under it comes back. 409 if somebody else has moved it: `placement` is new after every move |
+| POST | `/api/maps/{id}/groups/{group}/ungroup`, `/remove` | `{"placement"}`, make its blocks ordinary or delete the build |
 | GET | `/ws` | WebSocket with chunks around the camera and cameras of other people |
 
 Mock checkout uses authenticated POST /api/wallet/payments to return a URL. The checkout posts

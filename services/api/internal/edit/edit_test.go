@@ -1,6 +1,7 @@
 package edit
 
 import (
+	"maps"
 	"testing"
 
 	"github.com/evyz/litematic-ai/services/api/internal/litematic"
@@ -105,7 +106,7 @@ func TestCompileRejects(t *testing.T) {
 	}
 }
 
-func TestPlaceKeepsOtherBlocks(t *testing.T) {
+func TestPlace(t *testing.T) {
 	blocks := map[world.Pos]litematic.Block{{X: 0}: {Name: "minecraft:stone"}, {X: 2}: {Name: "minecraft:dirt"}}
 	request, op, err := Place("Test", world.Pos{X: 15, Y: -1}, world.Pos{X: 3, Y: 1, Z: 1}, blocks)
 	if err != nil {
@@ -114,17 +115,8 @@ func TestPlaceKeepsOtherBlocks(t *testing.T) {
 	if request.To != [3]int{17, -1, 0} {
 		t.Errorf("to %v", request.To)
 	}
-	palette := NewPalette([]string{litematic.Air, "minecraft:glass"})
-	applier := NewApplier(op, palette)
-	left, right := new(world.Chunk), new(world.Chunk)
-	_, gap := world.Locate(world.Pos{X: 16, Y: -1})
-	right[gap] = 1
-	a, _ := applier.Apply(world.ChunkPos{CX: 0, CY: -1}, left)
-	b, _ := applier.Apply(world.ChunkPos{CX: 1, CY: -1}, right)
-	_, i := world.Locate(world.Pos{X: 15, Y: -1})
-	_, j := world.Locate(world.Pos{X: 17, Y: -1})
-	if a != 1 || b != 1 || palette.Keys[left[i]] != "minecraft:stone" ||
-		palette.Keys[right[j]] != "minecraft:dirt" || right[gap] != 1 {
-		t.Errorf("changed %d and %d, palette %v", a, b, palette.Keys)
+	want := map[world.Pos]string{{X: 15, Y: -1}: "minecraft:stone", {X: 17, Y: -1}: "minecraft:dirt"}
+	if !maps.Equal(op.Placed(), want) {
+		t.Errorf("placed %v", op.Placed())
 	}
 }

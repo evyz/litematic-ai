@@ -494,6 +494,9 @@ func (bp *Blueprint) Preview() Preview {
 	})
 	for _, p := range positions {
 		key := bp.Blocks[p].Key()
+		if key == litematic.Air {
+			continue // somebody has removed this block of a placed build
+		}
 		id, ok := index[key]
 		if !ok {
 			id = len(out.Palette)

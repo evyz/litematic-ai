@@ -44,6 +44,7 @@ func New(ctx context.Context, s *store.Store, q *queue.Queue, k *keycloak.Client
 	s.OnWallet = srv.hub.walletChanged
 	srv.walletRoutes(mux)
 	srv.memberRoutes(mux)
+	srv.groupRoutes(mux)
 	mux.HandleFunc("GET /healthz", srv.health)
 	mux.HandleFunc("POST /api/auth/login", srv.login)
 	mux.HandleFunc("POST /api/auth/register", srv.register)

@@ -1,8 +1,11 @@
 import type { EditRequest, History } from '@/lib/api'
 import { shortName } from '@/world/blocks/common'
 
+const ACTIONS = { move: 'Move', ungroup: 'Ungroup', remove: 'Remove' }
+
 export function describe({ type, from, to, block = '', rules = [], name }: EditRequest): string {
   if (type === 'place') return `AI: ${name || 'build'}`
+  if (type === 'move' || type === 'ungroup' || type === 'remove') return `${ACTIONS[type]} ${name || 'build'}`
   if (type === 'replace') return rules.map((r) => `${shortName(r.from)} → ${shortName(r.to)}`).join(', ')
   const single = from.join() === to.join()
   if (block === 'air') return single ? 'Remove a block' : 'Delete blocks'

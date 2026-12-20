@@ -105,7 +105,8 @@ export const getBlocks = (id: string, signal: AbortSignal) =>
   request<BlockCount[]>(`${mapPath(id)}/blocks`, { signal })
 
 export interface EditRequest {
-  type: 'fill' | 'replace' | 'place'
+  /** The last three are about a placed build and come only from the history. */
+  type: 'fill' | 'replace' | 'place' | 'move' | 'ungroup' | 'remove'
   /** Opposite corners, both inclusive. */
   from: [number, number, number]
   to: [number, number, number]
@@ -113,7 +114,7 @@ export interface EditRequest {
   block?: string
   /** For replace. The first matching rule wins. */
   rules?: { from: string; to: string }[]
-  /** Only in the history: the name of a placed build. */
+  /** Only in the history: the name of a build. */
   name?: string
 }
 

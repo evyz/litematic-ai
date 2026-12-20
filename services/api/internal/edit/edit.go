@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
-	"slices"
 
 	"github.com/evyz/litematic-ai/services/api/internal/litematic"
 	"github.com/evyz/litematic-ai/services/api/internal/world"
@@ -23,13 +22,14 @@ const (
 // Request comes from the client and is kept in the history as is.
 type Request struct {
 	// fill sets every position to Block, replace applies Rules, place adds a generated build.
+	// move, ungroup and remove are about a placed build, From and To are its corner before and after.
 	Type string `json:"type"`
 	// Two opposite corners, both inclusive.
 	From  [3]int `json:"from"`
 	To    [3]int `json:"to"`
 	Block string `json:"block,omitempty"`
 	Rules []Rule `json:"rules,omitempty"`
-	// Name of the generated build, only for the history.
+	// Name of the build, only for the history.
 	Name string `json:"name,omitempty"`
 }
 
@@ -43,8 +43,8 @@ type Rule struct {
 type Operation struct {
 	Min, Max world.Pos
 	rules    []rule
-	// place is used instead of rules: exact blocks by section and index, other positions stay.
-	place map[world.ChunkPos]map[int]string
+	// placed is used instead of rules: exact blocks, other positions stay.
+	placed map[world.Pos]string
 }
 
 // Place puts ready blocks on the map. Their coordinates are relative to at.
@@ -58,13 +58,9 @@ func Place(name string, at, size world.Pos, blocks map[world.Pos]litematic.Block
 	if err != nil {
 		return request, nil, err
 	}
-	op.place = map[world.ChunkPos]map[int]string{}
+	op.placed = make(map[world.Pos]string, len(blocks))
 	for p, block := range blocks {
-		pos, i := world.Locate(world.Pos{X: at.X + p.X, Y: at.Y + p.Y, Z: at.Z + p.Z})
-		if op.place[pos] == nil {
-			op.place[pos] = map[int]string{}
-		}
-		op.place[pos][i] = block.Key()
+		op.placed[world.Pos{X: at.X + p.X, Y: at.Y + p.Y, Z: at.Z + p.Z}] = block.Key()
 	}
 	return request, op, nil
 }
@@ -73,6 +69,14 @@ type rule struct {
 	everything bool // air too
 	anyBlock   bool
 	from, to   litematic.Block
+}
+
+// Placed returns blocks of a build, or nil for other edits.
+func (op *Operation) Placed() map[world.Pos]string { return op.placed }
+
+// Area checks that a box is inside of the world and not too large.
+func Area(lo, hi world.Pos) (*Operation, error) {
+	return Request{From: [3]int{lo.X, lo.Y, lo.Z}, To: [3]int{hi.X, hi.Y, hi.Z}}.area()
 }
 
 // area checks the corners.
@@ -200,7 +204,8 @@ func NewPalette(keys []string) *Palette {
 	return p
 }
 
-func (p *Palette) id(key string) (uint16, error) {
+// ID returns the number of a block state and adds a new one to the end.
+func (p *Palette) ID(key string) (uint16, error) {
 	if id, ok := p.index[key]; ok {
 		return id, nil
 	}
@@ -241,7 +246,7 @@ func (a *Applier) result(id uint16) (uint16, error) {
 	if err != nil {
 		return 0, err
 	}
-	out, err := a.palette.id(a.op.result(b).Key())
+	out, err := a.palette.ID(a.op.result(b).Key())
 	if err != nil {
 		return 0, err
 	}
@@ -251,7 +256,7 @@ func (a *Applier) result(id uint16) (uint16, error) {
 
 // ChangesAir tells whether sections without blocks matter too.
 func (a *Applier) ChangesAir() (bool, error) {
-	if a.op.place != nil {
+	if a.op.placed != nil {
 		return true, nil
 	}
 	out, err := a.result(0)
@@ -260,9 +265,6 @@ func (a *Applier) ChangesAir() (bool, error) {
 
 // Apply changes the part of a section inside the selection and returns the number of changed blocks.
 func (a *Applier) Apply(pos world.ChunkPos, c *world.Chunk) (int, error) {
-	if a.op.place != nil {
-		return a.place(pos, c)
-	}
 	x0, x1 := overlap(a.op.Min.X, a.op.Max.X, pos.CX)
 	y0, y1 := overlap(a.op.Min.Y, a.op.Max.Y, pos.CY)
 	z0, z1 := overlap(a.op.Min.Z, a.op.Max.Z, pos.CZ)
@@ -280,23 +282,6 @@ func (a *Applier) Apply(pos world.ChunkPos, c *world.Chunk) (int, error) {
 					changed++
 				}
 			}
-		}
-	}
-	return changed, nil
-}
-
-func (a *Applier) place(pos world.ChunkPos, c *world.Chunk) (int, error) {
-	changed := 0
-	blocks := a.op.place[pos]
-	// Sorted, so that new palette entries always get the same numbers.
-	for _, i := range slices.Sorted(maps.Keys(blocks)) {
-		id, err := a.palette.id(blocks[i])
-		if err != nil {
-			return 0, err
-		}
-		if c[i] != id {
-			c[i] = id
-			changed++
 		}
 	}
 	return changed, nil
