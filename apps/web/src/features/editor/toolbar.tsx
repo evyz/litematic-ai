@@ -1,4 +1,4 @@
-import { BoxSelectIcon, EraserIcon, HandIcon, PlusIcon, Redo2Icon, Undo2Icon } from 'lucide-react'
+import { BoxSelectIcon, EraserIcon, HandIcon, MoveIcon, PlusIcon, Redo2Icon, Undo2Icon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { Editor, Tool } from './use-editor'
 
@@ -7,6 +7,7 @@ const TOOLS: { tool: Tool; label: string; icon: typeof HandIcon }[] = [
   { tool: 'select', label: 'Select an area: click two corners', icon: BoxSelectIcon },
   { tool: 'place', label: 'Place blocks', icon: PlusIcon },
   { tool: 'remove', label: 'Remove blocks', icon: EraserIcon },
+  { tool: 'builds', label: 'Move a build placed from a chat: click it', icon: MoveIcon },
 ]
 
 export function Toolbar({ editor }: { editor: Editor }) {

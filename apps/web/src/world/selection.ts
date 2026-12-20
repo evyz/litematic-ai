@@ -17,12 +17,12 @@ export class SelectionBox {
   readonly object = new THREE.Group()
   private readonly geometry = new THREE.BoxGeometry(1, 1, 1)
   private readonly edges = new THREE.EdgesGeometry(this.geometry)
-  private readonly fill = new THREE.MeshBasicMaterial({
-    color: '#ffd24a', transparent: true, opacity: 0.12, depthWrite: false,
-  })
-  private readonly line = new THREE.LineBasicMaterial({ color: '#ffd24a', depthTest: false, transparent: true })
+  private readonly fill: THREE.MeshBasicMaterial
+  private readonly line: THREE.LineBasicMaterial
 
-  constructor() {
+  constructor(color = '#ffd24a') {
+    this.fill = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.12, depthWrite: false })
+    this.line = new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true })
     const lines = new THREE.LineSegments(this.edges, this.line)
     lines.renderOrder = 1
     this.object.add(new THREE.Mesh(this.geometry, this.fill), lines)

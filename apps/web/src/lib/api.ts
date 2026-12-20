@@ -226,6 +226,42 @@ export const getBuild = (id: string, rotation: number, signal?: AbortSignal) =>
 export const placeBuild = (mapId: string, generation: string, at: [number, number, number], rotation: number) =>
   post<{ changed: number }>(`${mapPath(mapId)}/place`, { generation, at, rotation })
 
+/** A build placed from a chat. It can be moved as a whole. */
+export interface BuildGroup {
+  id: string
+  name: string
+  /** Changes after every move: a request with an old one gets 409. */
+  placement: string
+  /** The smallest corner and the size. */
+  x: number
+  y: number
+  z: number
+  sx: number
+  sy: number
+  sz: number
+}
+
+const groupPath = (mapId: string, group: string) => `${mapPath(mapId)}/groups/${encodeURIComponent(group)}`
+
+/** 404 if no build owns the block at this place. */
+export const getGroupAt = (mapId: string, [x, y, z]: [number, number, number]) =>
+  request<BuildGroup>(`${mapPath(mapId)}/groups/at?x=${x}&y=${y}&z=${z}`)
+
+export const getGroupBlocks = (mapId: string, group: string, rotation: number) =>
+  request<BuildPreview>(`${groupPath(mapId, group)}/blocks?rotation=${rotation}`)
+
+/** Turns the build clockwise rotation times and puts its corner to at. */
+export const moveGroup = (mapId: string, { id, placement }: BuildGroup, at: [number, number, number], rotation: number) =>
+  post<{ changed: number }>(`${groupPath(mapId, id)}/move`, { placement, at, rotation })
+
+/** Makes the blocks of the build ordinary ones. */
+export const ungroup = (mapId: string, { id, placement }: BuildGroup) =>
+  post<{ changed: number }>(`${groupPath(mapId, id)}/ungroup`, { placement })
+
+/** Deletes the build, what was under it comes back. */
+export const removeGroup = (mapId: string, { id, placement }: BuildGroup) =>
+  post<{ changed: number }>(`${groupPath(mapId, id)}/remove`, { placement })
+
 export interface Wallet {
   balance: number
   reserved: number

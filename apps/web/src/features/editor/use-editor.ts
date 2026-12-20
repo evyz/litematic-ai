@@ -1,22 +1,39 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { applyEdit, getBuild, getHistory, goToEdit, placeBuild, type EditRequest, type History } from '@/lib/api'
+import {
+  ApiError, applyEdit, getBuild, getGroupAt, getGroupBlocks, getHistory, goToEdit, moveGroup, placeBuild,
+  removeGroup, ungroup, type BuildGroup, type EditRequest, type History,
+} from '@/lib/api'
 import { warnAboutOthers } from './history'
 import type { Box } from '@/world/selection'
 import type { World } from '@/world/world'
 
-export type Tool = 'look' | 'select' | 'place' | 'remove'
-export const TOOLS: Tool[] = ['look', 'select', 'place', 'remove']
+export type Tool = 'look' | 'select' | 'place' | 'remove' | 'builds'
+export const TOOLS: Tool[] = ['look', 'select', 'place', 'remove', 'builds']
+
+/** A build that follows the cursor: a new one from a chat, or one on the map that is being moved. */
+export type Placing =
+  | { kind: 'generation'; generation: string; rotation: number }
+  | { kind: 'group'; group: BuildGroup; rotation: number }
+
+const groupBox = ({ x, y, z, sx, sy, sz }: BuildGroup): Box => ({ from: [x, y, z], to: [x + sx - 1, y + sy - 1, z + sz - 1] })
+
+/** The server says the same, but the user needs to know what to do next. */
+function groupError(e: unknown) {
+  if (e instanceof ApiError && e.status === 409) return new Error('Somebody has just moved this build. Click it again to take it from its new place')
+  if (e instanceof ApiError && e.status === 404) return new Error('This build is gone: somebody has deleted or ungrouped it')
+  return e
+}
 
 export type Editor = ReturnType<typeof useEditor>
 
 /** Tools, the selection and the history of one project. The server changes the blocks. */
 export function useEditor(world: World | null, mapId: string) {
-  const [tool, setTool] = useState<Tool>('look')
   const [selection, setSelection] = useState<Box | null>(null)
   const [block, setBlock] = useState('stone')
   const [history, setHistory] = useState<History | null>(null)
   const [pending, setPending] = useState(false)
-  const [placing, setPlacing] = useState<{ generation: string; rotation: number } | null>(null)
+  const [tool, setToolState] = useState<Tool>('look')
+  const [placing, setPlacing] = useState<Placing | null>(null)
   // An undo that would take back edits of other people waits for an answer.
   const [question, setQuestion] = useState<{ text: string; number: number; revision: number } | null>(null)
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null)
@@ -53,22 +70,55 @@ export function useEditor(world: World | null, mapId: string) {
     return changed ? `Changed ${changed.toLocaleString('en')} ${changed === 1 ? 'block' : 'blocks'}` : 'Nothing to change'
   }), [mapId, run])
 
-  /** Loads a generated build and shows it under the cursor. */
-  const startPlacing = useCallback((generation: string, rotation = 0) => run(async () => {
-    world?.showGhost(await getBuild(generation, rotation))
-    setPlacing({ generation, rotation })
+  /** Loads the blocks of the build and shows them under the cursor. */
+  const hold = useCallback(async (next: Placing) => {
+    const build = next.kind === 'generation'
+      ? await getBuild(next.generation, next.rotation)
+      : await getGroupBlocks(mapId, next.group.id, next.rotation).catch((e: unknown) => {
+        throw groupError(e)
+      })
+    world?.showGhost(build)
+    world?.showHeld(next.kind === 'group' ? groupBox(next.group) : null)
+    setPlacing(next)
     // The chat input has the focus, but now R and Escape are for the map.
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     return null
-  }), [world, run])
+  }, [world, mapId])
+
+  const startPlacing = useCallback((generation: string) => run(() => hold({ kind: 'generation', generation, rotation: 0 })), [run, hold])
 
   const stopPlacing = useCallback(() => {
     world?.showGhost(null)
+    world?.showHeld(null)
     setPlacing(null)
   }, [world])
 
+  const setTool = useCallback((next: Tool) => {
+    stopPlacing()
+    setToolState(next)
+  }, [stopPlacing])
+
   const rotate = () => {
-    if (placing && !pending) void startPlacing(placing.generation, (placing.rotation + 1) % 4)
+    if (placing && !pending) void run(() => hold({ ...placing, rotation: (placing.rotation + 1) % 4 }))
+  }
+
+  /** Ungroup or delete the build that is being moved. */
+  const changeHeld = (action: 'ungroup' | 'remove') => {
+    if (placing?.kind !== 'group' || pending) return
+    const { group } = placing
+    stopPlacing()
+    void run(async () => {
+      try {
+        if (action === 'ungroup') {
+          await ungroup(mapId, group)
+          return 'Ungrouped: these are ordinary blocks now'
+        }
+        await removeGroup(mapId, group)
+        return 'Deleted the build'
+      } catch (e) {
+        throw groupError(e)
+      }
+    })
   }
 
   const goTo = (number: number) => {
@@ -121,8 +171,30 @@ export function useEditor(world: World | null, mapId: string) {
         if (!corner || pending) return
         stopPlacing()
         void run(async () => {
-          const { changed } = await placeBuild(mapId, placing.generation, corner, placing.rotation)
-          return `Placed, ${changed.toLocaleString('en')} blocks changed`
+          if (placing.kind === 'generation') {
+            const { changed } = await placeBuild(mapId, placing.generation, corner, placing.rotation)
+            return `Placed, ${changed.toLocaleString('en')} blocks changed`
+          }
+          try {
+            await moveGroup(mapId, placing.group, corner, placing.rotation)
+          } catch (e) {
+            throw groupError(e)
+          }
+          return `Moved ${placing.group.name}`
+        })
+        return
+      }
+      if (tool === 'builds') {
+        if (pending) return
+        void run(async () => {
+          let group: BuildGroup
+          try {
+            group = await getGroupAt(mapId, hit)
+          } catch (e) {
+            if (e instanceof ApiError && e.status === 404) return 'Not a placed build. Only builds placed from a chat can be moved'
+            throw e
+          }
+          return hold({ kind: 'group', group, rotation: 0 })
         })
         return
       }
@@ -137,7 +209,7 @@ export function useEditor(world: World | null, mapId: string) {
     return () => {
       world.onClick = null
     }
-  }, [world, tool, block, edit, placing, pending, stopPlacing, run, mapId])
+  }, [world, tool, block, edit, placing, pending, stopPlacing, run, hold, mapId])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -151,11 +223,8 @@ export function useEditor(world: World | null, mapId: string) {
       if (e.ctrlKey || e.metaKey || e.altKey) return
       if (placing && e.code === 'KeyR') rotate()
       if (placing && e.code === 'Escape') stopPlacing()
-      const picked = TOOLS[['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code)]
-      if (picked) {
-        stopPlacing()
-        setTool(picked)
-      }
+      const picked = TOOLS[['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].indexOf(e.code)]
+      if (picked) setTool(picked)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
@@ -163,7 +232,7 @@ export function useEditor(world: World | null, mapId: string) {
 
   return {
     mapId, tool, setTool, selection, setSelection, block, setBlock,
-    placing, startPlacing, stopPlacing, rotate,
+    placing, startPlacing, stopPlacing, rotate, changeHeld,
     history, undo, redo, goTo, question, answer, edit, pending, message, setMessage, run,
   }
 }

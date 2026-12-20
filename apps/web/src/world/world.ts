@@ -81,6 +81,8 @@ export class World {
   private readonly socket: ChunkSocket
   private readonly outline: THREE.LineSegments<THREE.EdgesGeometry, THREE.LineBasicMaterial>
   private readonly selection = new SelectionBox()
+  /** The build that is being moved, where it stands now. */
+  private readonly held = new SelectionBox('#4ab8ff')
   private readonly people = new People((people) => {
     if (this.attention && !people.some((p) => p.userId === this.attention!.userId)) this.setAttention(null)
     this.events.emit('people', people)
@@ -122,7 +124,7 @@ export class World {
       new THREE.LineBasicMaterial({ color: '#000000' }),
     )
     this.outline.visible = false
-    this.scene.add(this.outline, this.selection.object, this.people.object)
+    this.scene.add(this.outline, this.selection.object, this.held.object, this.people.object)
 
     this.keyboard = new KeyboardAdapter(this.input)
     this.pointer = new PointerAdapter(
@@ -182,6 +184,11 @@ export class World {
 
   showSelection(box: Box | null) {
     this.selection.show(box)
+  }
+
+  /** Marks the place of the build that is being moved. */
+  showHeld(box: Box | null) {
+    this.held.show(box)
   }
 
   /** Shows a build that follows the cursor. */
@@ -245,6 +252,7 @@ export class World {
     this.showGhost(null)
     this.people.clear()
     this.selection.dispose()
+    this.held.dispose()
     this.outline.geometry.dispose()
     this.outline.material.dispose()
     this.textures?.dispose()

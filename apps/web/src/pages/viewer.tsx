@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { cn } from 'cn'
-import { ArrowLeftIcon, MousePointer2Icon, PanelRightIcon, RotateCwIcon, SparklesIcon } from 'lucide-react'
+import { ArrowLeftIcon, MousePointer2Icon, PanelRightIcon, RotateCwIcon, SparklesIcon, Trash2Icon, UngroupIcon } from 'lucide-react'
 import { Link, useParams } from 'react-router'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -165,10 +165,22 @@ function Viewer({ map, onError }: { map: MapDetails; onError: (message: string) 
             </p>
           )}
           {editor.placing && (
-            <div className={cn(panel, 'mx-auto flex items-center gap-2 p-1 pl-3 text-sm *:pointer-events-auto')}>
-              Click a block to place the build on it
-              <Button size="sm" variant="outline" onClick={editor.rotate}><RotateCwIcon /> Rotate (R)</Button>
-              <Button size="sm" variant="ghost" onClick={editor.stopPlacing}>Cancel</Button>
+            <div className={cn(panel, 'mx-auto flex max-w-full flex-wrap items-center gap-2 p-1 pl-3 text-sm *:pointer-events-auto')}>
+              {editor.placing.kind === 'group'
+                ? <span className="min-w-0 truncate">Click a block to move <strong className="font-medium">{editor.placing.group.name}</strong> there</span>
+                : 'Click a block to place the build on it'}
+              <Button size="sm" variant="outline" disabled={editor.pending} onClick={editor.rotate}><RotateCwIcon /> Rotate (R)</Button>
+              {editor.placing.kind === 'group' && (
+                <>
+                  <Button size="sm" variant="outline" disabled={editor.pending} onClick={() => editor.changeHeld('ungroup')} title="Make its blocks ordinary ones">
+                    <UngroupIcon /> Ungroup
+                  </Button>
+                  <Button size="sm" variant="outline" disabled={editor.pending} onClick={() => editor.changeHeld('remove')} title="What was under it comes back">
+                    <Trash2Icon /> Delete
+                  </Button>
+                </>
+              )}
+              <Button size="sm" variant="ghost" onClick={editor.stopPlacing}>Cancel (Esc)</Button>
             </div>
           )}
           <div className="flex flex-wrap items-end gap-2">
