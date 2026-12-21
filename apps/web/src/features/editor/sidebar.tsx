@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { getBlocks, type BlockCount } from '@/lib/api'
+import { getBlocks, type BlockCount, type MapDetails } from '@/lib/api'
 import { COMMON_BLOCKS, shortName } from '@/world/blocks/common'
 import { BlocksTab } from './blocks-tab'
 import { EditTab } from './edit-tab'
 import { HistoryTab } from './history-tab'
+import type { World } from '@/world/world'
 import type { Editor } from './use-editor'
 import { VersionsTab } from './versions-tab'
 
@@ -19,7 +20,7 @@ export const BLOCK_LIST = 'block-names'
 let lastId = 0
 export const newRule = (from = ''): RuleDraft => ({ id: ++lastId, from, to: '' })
 
-export function Sidebar({ editor, mapName }: { editor: Editor; mapName: string }) {
+export function Sidebar({ editor, map, world }: { editor: Editor; map: MapDetails; world: World }) {
   const [tab, setTab] = useState('edit')
   const [rules, setRules] = useState(() => [newRule()])
   const blocks = useBlocks(editor)
@@ -45,7 +46,7 @@ export function Sidebar({ editor, mapName }: { editor: Editor; mapName: string }
         <TabsContent value="edit"><EditTab editor={editor} rules={rules} setRules={setRules} blocks={blocks} /></TabsContent>
         <TabsContent value="blocks"><BlocksTab blocks={blocks} onReplace={replace} /></TabsContent>
         <TabsContent value="history"><HistoryTab editor={editor} /></TabsContent>
-        <TabsContent value="versions"><VersionsTab editor={editor} mapName={mapName} /></TabsContent>
+        <TabsContent value="versions"><VersionsTab editor={editor} map={map} world={world} /></TabsContent>
       </div>
     </Tabs>
   )

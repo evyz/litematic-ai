@@ -46,6 +46,7 @@ func New(ctx context.Context, s *store.Store, q *queue.Queue, k *keycloak.Client
 	srv.profileRoutes(mux)
 	srv.memberRoutes(mux)
 	srv.groupRoutes(mux)
+	srv.publicationRoutes(mux)
 	mux.HandleFunc("GET /healthz", srv.health)
 	mux.HandleFunc("POST /api/auth/login", srv.login)
 	mux.HandleFunc("POST /api/auth/register", srv.register)
@@ -120,11 +121,18 @@ func (s *server) getMap(w http.ResponseWriter, r *http.Request, user store.User)
 		internalError(w, err)
 		return
 	}
+	origin, err := s.store.MapOrigin(r.Context(), m)
+	if err != nil {
+		internalError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, struct {
 		mapSummary
 		Palette []string       `json:"palette"`
 		Columns []store.Column `json:"columns"`
-	}{summary(m, user), m.Palette, columns})
+		// Only for a copy of a published build.
+		Origin *store.Origin `json:"origin,omitempty"`
+	}{summary(m, user), m.Palette, columns, origin})
 }
 
 // importMap accepts a multipart form: the .litematic in "file" and an optional project "name".

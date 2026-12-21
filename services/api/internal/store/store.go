@@ -31,6 +31,8 @@ type Map struct {
 	EditNumber  int
 	// Revision changes with every edit, undo and redo.
 	Revision int64
+	// CopiedFrom is a publication, see MapOrigin.
+	CopiedFrom *int64
 	// Owner is the name of the user, only Maps and Map fill it.
 	Owner     string `gorm:"->"`
 	CreatedAt time.Time

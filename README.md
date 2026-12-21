@@ -171,6 +171,11 @@ anything to fix one of its requests, or the number stops meaning anything.
 | POST | `/api/maps/{id}/groups/{group}/ungroup`, `/remove` | `{"placement"}`, make its blocks ordinary or delete the build |
 | GET, PUT | `/api/settings` | `{"showSpending"}`: others may see your spent tokens. Off by default |
 | GET | `/api/users/{name}?zone=` | Public profile: the name, and the total spent and days of spending if the owner shows them. Never the balance or history |
+| POST | `/api/maps/{id}/versions/{number}/publish` | Form with `title`, `description` and an optional picture in `preview` (JPEG, PNG or WebP, up to 512 KB). Shows this version to everyone, only for the owner |
+| GET | `/api/publications?before=&author=` | Published builds, the newest first, 24 at once |
+| GET, DELETE | `/api/publications/{id}` | One build. The author can unpublish it, copies stay |
+| GET | `/api/publications/{id}/preview`, `/world`, `/file` | The picture, the whole build for the viewer, the `.litematic` |
+| POST | `/api/publications/{id}/copy` | Makes your own project from it, returns `{"id"}` |
 | GET | `/ws` | WebSocket with chunks around the camera and cameras of other people |
 
 Mock checkout uses authenticated POST /api/wallet/payments to return a URL. The checkout posts

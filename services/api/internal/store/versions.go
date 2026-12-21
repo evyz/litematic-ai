@@ -21,13 +21,16 @@ type Version struct {
 	Kind      string    `json:"kind"`
 	Size      int       `json:"size"`
 	CreatedAt time.Time `json:"createdAt"`
+	// PublicationID is set while everyone can see this version.
+	PublicationID *int64 `json:"publicationId,omitempty"`
 }
 
 // Versions returns saved files, newest first. Version 1 is the uploaded file.
 func (s *Store) Versions(ctx context.Context, mapID string) ([]Version, error) {
 	versions := []Version{}
 	err := s.db.WithContext(ctx).Model(&MapVersion{}).
-		Select("number, kind, octet_length(file) as size, created_at").
+		Select(`number, kind, octet_length(file) as size, created_at, (select p.id from publications p
+			where p.map_id = map_versions.map_id and p.version = number and p.unpublished_at is null) as publication_id`).
 		Where("map_id = ?", mapID).Order("number desc").Scan(&versions).Error
 	return versions, err
 }

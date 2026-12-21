@@ -1,7 +1,6 @@
 import * as THREE from 'three'
-import type { MapDetails } from '@/lib/api'
 import type { CameraPose } from '@/lib/saved-cameras'
-import { blockIndex, chunkKey, fogRange, shouldKeep, type Chunk } from './chunks'
+import { blockIndex, chunkKey, fogRange, shouldKeep, type Chunk, type Columns } from './chunks'
 import { Events, type Attention } from './events'
 import { Ghost, type BuildPreview } from './ghost'
 import { KeyboardAdapter } from './input/keyboard'
@@ -10,6 +9,7 @@ import { InputState } from './input/state'
 import { compilePalette, type TextureRequest } from './mesher/compile'
 import type { FromWorker, ToWorker } from './mesher/worker'
 import { People, samePose, type Held, type Person } from './people'
+import { LoadedChunks } from './published'
 import { raycast, type Hit } from './raycast'
 import { createSectionMeshes, type LayerKind, type Materials } from './render/geometry'
 import { createMaterials, setFog } from './render/materials'
@@ -45,8 +45,9 @@ export interface DebugInfo {
 
 interface Config {
   container: HTMLElement
-  map: MapDetails
-  token: string
+  map: { palette: string[]; columns: Columns }
+  /** A project that is open for editing, or all chunks of a build that nobody can change. */
+  source: { mapId: string; token: string } | Chunk[]
   settings: WorldSettings
   /** Where to start, by default above the build. */
   camera: CameraPose | null
@@ -62,6 +63,7 @@ const TARGET_DISTANCE = 100
 const REPORT_CAMERA_EVERY = 500 // milliseconds
 const SHOW_POSE_EVERY = 100
 const VISIT_DISTANCE = 5 // blocks behind the person, so that they are in view
+const PICTURE = { width: 960, height: 540 }
 const MAX_PITCH = Math.PI / 2 - 0.01
 
 /** The 3D world. It knows nothing about React: the interface listens to its events. */
@@ -81,7 +83,7 @@ export class World {
   private readonly pointer: PointerAdapter
   private readonly resizeObserver: ResizeObserver
   private readonly worker: Worker
-  private readonly socket: ChunkSocket
+  private readonly socket: ChunkSocket | LoadedChunks
   private readonly outline: THREE.LineSegments<THREE.EdgesGeometry, THREE.LineBasicMaterial>
   private readonly selection = new SelectionBox()
   /** The build that is being moved, where it stands now. */
@@ -107,7 +109,7 @@ export class World {
   private cameraChunk: { cx: number; cz: number } | null = null
   private disposed = false
 
-  constructor({ container, map, token, settings, camera }: Config) {
+  constructor({ container, map, source, settings, camera }: Config) {
     this.container = container
     this.settings = settings
     this.camera.fov = settings.fov
@@ -145,7 +147,14 @@ export class World {
 
     if (camera) this.setPose(camera)
     else this.placeCamera(map)
-    this.socket = new ChunkSocket(map.id, token, {
+    this.socket = Array.isArray(source)
+      ? new LoadedChunks(source, (chunk) => this.loadChunk(chunk))
+      : this.connect(source)
+    this.renderer.setAnimationLoop(this.tick)
+  }
+
+  private connect({ mapId, token }: { mapId: string; token: string }) {
+    return new ChunkSocket(mapId, token, {
       onChunk: (chunk) => this.loadChunk(chunk),
       onPalette: (palette) => this.setPalette(palette),
       onEdited: () => this.events.emit('edited'),
@@ -162,13 +171,39 @@ export class World {
       },
       onError: (code, message) => this.events.emit('error', code, message),
     })
-    this.renderer.setAnimationLoop(this.tick)
   }
 
   subscribe = this.events.subscribe
 
   lockPointer() {
     void this.pointer.lock()
+  }
+
+  /** The build as it is on the screen, without people, selections and the cursor. */
+  takePicture(): Promise<Blob> {
+    const helpers = [this.outline, this.selection.object, this.held.object, this.people.object, this.ghost?.object]
+      .filter((object) => object?.visible) as THREE.Object3D[]
+    for (const object of helpers) object.visible = false
+    this.renderer.render(this.scene, this.camera)
+    for (const object of helpers) object.visible = true
+
+    // The middle of the screen, as much of it as fits the shape of the picture.
+    const screen = this.renderer.domElement
+    const scale = Math.min(screen.width / PICTURE.width, screen.height / PICTURE.height)
+    const width = PICTURE.width * scale
+    const height = PICTURE.height * scale
+    const picture = document.createElement('canvas')
+    picture.width = PICTURE.width
+    picture.height = PICTURE.height
+    const context = picture.getContext('2d')
+    if (!context) return Promise.reject(new Error('Cannot take a picture'))
+    context.imageSmoothingQuality = 'high'
+    context.drawImage(
+      screen, (screen.width - width) / 2, (screen.height - height) / 2, width, height, 0, 0, PICTURE.width, PICTURE.height,
+    )
+    return new Promise((resolve, reject) => {
+      picture.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Cannot take a picture'))), 'image/jpeg', 0.85)
+    })
   }
 
   /** Goes to a person. The second time follows them, the third time stops. */
@@ -321,7 +356,7 @@ export class World {
   }
 
   /** Starts above the non-empty column closest to the middle of the build. */
-  private placeCamera({ columns }: MapDetails) {
+  private placeCamera({ columns }: { columns: Columns }) {
     if (!columns.length) return
     const middle = (values: number[]) => (Math.min(...values) + Math.max(...values)) / 2
     const x = middle(columns.map((c) => c.cx))

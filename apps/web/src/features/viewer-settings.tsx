@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { SettingsIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -5,7 +6,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { MAX_RADIUS } from '@/world/chunks'
-import type { WorldSettings } from '@/world/world'
+import type { World, WorldSettings } from '@/world/world'
 
 export interface ViewerSettings extends WorldSettings {
   debug: boolean
@@ -45,16 +46,43 @@ export function loadSettings(): ViewerSettings {
   return settings
 }
 
-export function saveSettings(settings: ViewerSettings) {
+function saveSettings(settings: ViewerSettings) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
+}
+
+/** For a build that is shown as a whole, whatever the distance. */
+export const showWhole = (settings: ViewerSettings): ViewerSettings => ({ ...settings, radius: Infinity, fog: false })
+
+/** Settings are common for all worlds and stay in this browser. F3 shows the debug window. */
+export function useViewerSettings(world: World | null, whole = false) {
+  const [settings, setSettings] = useState(loadSettings)
+
+  useEffect(() => {
+    saveSettings(settings)
+    world?.configure(whole ? showWhole(settings) : settings)
+  }, [world, settings, whole])
+
+  useEffect(() => {
+    const toggleDebug = (e: KeyboardEvent) => {
+      if (e.code !== 'F3') return
+      e.preventDefault() // the browser opens its search
+      if (!e.repeat) setSettings((old) => ({ ...old, debug: !old.debug }))
+    }
+    window.addEventListener('keydown', toggleDebug)
+    return () => window.removeEventListener('keydown', toggleDebug)
+  }, [])
+
+  return [settings, setSettings] as const
 }
 
 interface Props {
   settings: ViewerSettings
+  /** The render distance and its fog do nothing here. */
+  whole?: boolean
   onChange: (settings: ViewerSettings) => void
 }
 
-export function SettingsPopover({ settings, onChange }: Props) {
+export function SettingsPopover({ settings, whole = false, onChange }: Props) {
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -63,7 +91,7 @@ export function SettingsPopover({ settings, onChange }: Props) {
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="grid gap-5">
-        {SLIDERS.map(({ key, label, min, max }) => (
+        {SLIDERS.filter(({ key }) => !whole || key !== 'radius').map(({ key, label, min, max }) => (
           <div key={key} className="grid gap-3">
             <div className="flex justify-between text-sm">
               <Label>{label}</Label>
@@ -75,7 +103,7 @@ export function SettingsPopover({ settings, onChange }: Props) {
             />
           </div>
         ))}
-        {SWITCHES.map(({ key, label }) => (
+        {SWITCHES.filter(({ key }) => !whole || key !== 'fog').map(({ key, label }) => (
           <div key={key} className="flex items-center justify-between">
             <Label htmlFor={key}>{label}</Label>
             <Switch id={key} checked={settings[key]} onCheckedChange={(on) => onChange({ ...settings, [key]: on })} />

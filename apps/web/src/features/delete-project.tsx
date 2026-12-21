@@ -53,7 +53,8 @@ export function DeleteProject({ map, className, onDeleted }: Props) {
           <DialogTitle className="[overflow-wrap:anywhere]">Delete {map.name}?</DialogTitle>
           <DialogDescription>
             The build, its history, versions and AI chats will be gone for everyone in the project. This cannot be undone.
-            To keep the build, export and download a version first. Paid AI requests stay in the wallet history.
+            To keep the build, export and download a version first. Published versions stay in the community until you
+            unpublish them. Paid AI requests stay in the wallet history.
           </DialogDescription>
         </DialogHeader>
         {error && <p role="alert" className="text-destructive">{error}</p>}

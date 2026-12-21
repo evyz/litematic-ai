@@ -4,9 +4,10 @@ import { COMMON_BLOCKS } from './blocks/common'
 import { blockType, isKnownBlock } from './blocks/registry'
 import { UnknownBlock } from './blocks/shapes'
 import { parseState, type Box } from './blocks/types'
-import { blockIndex, fogRange, parseChunkFrame, shouldKeep } from './chunks'
+import { blockIndex, fogRange, overview, parseChunkFrame, shouldKeep, type Chunk } from './chunks'
 import { compilePalette, DIRECTIONS, type Quad } from './mesher/compile'
 import { meshSection, type MeshData } from './mesher/mesh'
+import { LoadedChunks, parsePublishedWorld } from './published'
 import { raycast } from './raycast'
 
 const boxesOf = (key: string): Box[] => {
@@ -28,6 +29,56 @@ test('chunk frame: same fixture as in Go', () => {
   const { pos, data } = parseChunkFrame(new Uint8Array(file).buffer)
   expect(pos).toEqual({ cx: -1, cy: 2, cz: -300 })
   expect(data).toEqual(Uint16Array.from({ length: 4096 }, (_, i) => i * 7919))
+})
+
+test('published world: a header of any length and chunk frames', () => {
+  const frame = readFileSync(new URL('../../../../contracts/chunk-frame.bin', import.meta.url))
+  for (const name of ['a', 'ab', 'é']) {
+    const header = { palette: ['minecraft:air', name], columns: [{ cx: -1, cz: -300, minCy: 2, maxCy: 2 }] }
+    const json = new TextEncoder().encode(JSON.stringify(header))
+    const file = new Uint8Array(4 + json.length + frame.length * 2)
+    new DataView(file.buffer).setUint32(0, json.length, true)
+    file.set(json, 4)
+    file.set(frame, 4 + json.length)
+    file.set(frame, 4 + json.length + frame.length)
+    const { chunks, ...rest } = parsePublishedWorld(file.buffer)
+    expect(rest).toEqual(header)
+    expect(chunks.map((c) => c.pos)).toEqual([{ cx: -1, cy: 2, cz: -300 }, { cx: -1, cy: 2, cz: -300 }])
+    expect(chunks[1]!.data).toEqual(Uint16Array.from({ length: 4096 }, (_, i) => i * 7919))
+  }
+})
+
+test('loaded chunks: near ones first, each once until the camera has left it', () => {
+  const chunks: Chunk[] = [3, 0, 1, 2].map((cx) => ({ pos: { cx, cy: 0, cz: 0 }, data: new Uint16Array(4096) }))
+  let seen: number[] = []
+  const loaded = new LoadedChunks(chunks, ({ pos }) => seen.push(pos.cx))
+  const move = (cx: number, radius: number) => {
+    seen = []
+    loaded.moveTo({ cx, cz: 0, radius })
+    return seen
+  }
+  expect(move(0, 1)).toEqual([0, 1])
+  expect(move(1, 1)).toEqual([2])
+  expect(move(2, 1)).toEqual([3])
+  expect(move(3, 1)).toEqual([]) // 1 is kept, 0 is not
+  expect(move(1, 1)).toEqual([0])
+  expect(move(1, 2)).toEqual([])
+})
+
+test('overview: looks at the middle of the build', () => {
+  expect(overview([], 4)).toBeNull()
+  const wide = Array.from({ length: 40 * 40 }, (_, i) => ({ cx: i % 40, cz: Math.floor(i / 40), minCy: 0, maxCy: 3 }))
+  for (const columns of [[{ cx: -1, cz: 2, minCy: 0, maxCy: 1 }], wide]) {
+    const { position: [x, y, z], yaw, pitch } = overview(columns, 4)!
+    const [cx, cy, cz] = columns === wide ? [320, 32, 320] : [-8, 16, 40]
+    const distance = Math.hypot(x - cx!, z - cz!)
+    expect(distance).toBeLessThan(4 * 16)
+    // Forward is where the camera looks with this yaw and pitch.
+    expect(x - Math.sin(yaw) * distance).toBeCloseTo(cx!)
+    expect(z - Math.cos(yaw) * distance).toBeCloseTo(cz!)
+    expect(y + Math.tan(pitch) * distance).toBeCloseTo(cy!)
+  }
+  expect(overview(wide, 4)!.position[1]).toBeGreaterThan(64) // not inside the walls
 })
 
 describe('stairs', () => {

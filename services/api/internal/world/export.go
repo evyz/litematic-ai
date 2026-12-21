@@ -127,6 +127,15 @@ func Export(w *World, info ExportInfo) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
+// Size returns the size of the build and the number of its blocks, all zeros when it is empty.
+func (w *World) Size() (width, height, length, blocks int) {
+	lo, hi, total := w.bounds()
+	if total == 0 {
+		return 0, 0, 0, 0
+	}
+	return hi.X - lo.X + 1, hi.Y - lo.Y + 1, hi.Z - lo.Z + 1, total
+}
+
 // bounds returns the corners around all blocks, both inclusive, and the number of blocks.
 func (w *World) bounds() (lo, hi Pos, total int) {
 	for cp, c := range w.Chunks {

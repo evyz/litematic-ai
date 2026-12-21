@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import { cn } from 'cn'
-import { BoxIcon, LogOutIcon } from 'lucide-react'
+import { BoxIcon, EarthIcon, LogOutIcon } from 'lucide-react'
 import { Link } from 'react-router'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -32,6 +32,7 @@ export function ProjectsPage() {
     <main className="mx-auto w-full max-w-5xl p-4 sm:p-8">
       <header className="mb-8 flex flex-wrap items-center gap-2">
         <h1 className="mr-auto text-2xl font-semibold">Projects</h1>
+        <Button variant="outline" asChild><Link to="/community"><EarthIcon /> Community</Link></Button>
         <AccountBar />
         <InvitesButton />
         <NewProjectDialog />

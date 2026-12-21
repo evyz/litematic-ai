@@ -10,14 +10,14 @@ import { DebugWindow } from '@/features/debug-window'
 import { Sidebar } from '@/features/editor/sidebar'
 import { Toolbar } from '@/features/editor/toolbar'
 import { UndoDialog } from '@/features/editor/undo-dialog'
-import { useEditor, type Editor } from '@/features/editor/use-editor'
+import { useEditor } from '@/features/editor/use-editor'
 import { Avatars, usePeople } from '@/features/presence/avatars'
 import { InvitesButton } from '@/features/sharing/invites-button'
 import { ShareDialog } from '@/features/sharing/share-dialog'
-import { loadSettings, saveSettings, SettingsPopover } from '@/features/viewer-settings'
+import { Crosshair, Info, panel } from '@/features/viewer-overlay'
+import { loadSettings, SettingsPopover, useViewerSettings } from '@/features/viewer-settings'
 import { endSession, getMap, getToken, type MapDetails } from '@/lib/api'
 import { loadCamera, saveCamera } from '@/lib/saved-cameras'
-import type { ConnectionStatus } from '@/world/events'
 import { World } from '@/world/world'
 import { Hint } from '@/components/hint'
 
@@ -51,13 +51,11 @@ export default function ViewerPage() {
   )
 }
 
-const panel = 'rounded-lg border bg-background/85 backdrop-blur-sm'
-
 function Viewer({ map, onError }: { map: MapDetails; onError: (message: string) => void }) {
   const container = useRef<HTMLDivElement>(null)
   const [world, setWorld] = useState<World | null>(null)
   const [locked, setLocked] = useState(false)
-  const [settings, setSettings] = useState(loadSettings)
+  const [settings, setSettings] = useViewerSettings(world)
   const [sidebar, setSidebar] = useState(() => innerWidth >= 768)
   const [chat, setChat] = useState(() => innerWidth >= 1024)
   const editor = useEditor(world, map.id)
@@ -78,7 +76,7 @@ function Viewer({ map, onError }: { map: MapDetails; onError: (message: string) 
       world = new World({
         container: container.current!,
         map,
-        token: getToken() ?? '',
+        source: { mapId: map.id, token: getToken() ?? '' },
         settings: loadSettings(),
         camera: loadCamera(map.id),
       })
@@ -98,21 +96,6 @@ function Viewer({ map, onError }: { map: MapDetails; onError: (message: string) 
     }
   }, [map, onError])
 
-  useEffect(() => {
-    saveSettings(settings)
-    world?.configure(settings)
-  }, [world, settings])
-
-  useEffect(() => {
-    const toggleDebug = (e: KeyboardEvent) => {
-      if (e.code !== 'F3') return
-      e.preventDefault() // the browser opens its search
-      if (!e.repeat) setSettings((old) => ({ ...old, debug: !old.debug }))
-    }
-    window.addEventListener('keydown', toggleDebug)
-    return () => window.removeEventListener('keydown', toggleDebug)
-  }, [])
-
   return (
     <main className="relative h-dvh overflow-hidden select-none">
       <div ref={container} className="absolute inset-0" />
@@ -125,7 +108,10 @@ function Viewer({ map, onError }: { map: MapDetails; onError: (message: string) 
               <Button asChild variant="ghost" size="icon" aria-label="Back to projects">
                 <Link to="/"><ArrowLeftIcon /></Link>
               </Button>
-              <h1 className="truncate text-sm font-medium">{map.name}</h1>
+              <div className="min-w-0">
+                <h1 className="truncate text-sm font-medium">{map.name}</h1>
+                {map.origin && <Origin origin={map.origin} />}
+              </div>
             </div>
             <Avatars world={world} people={people} attention={attention} />
             <Button
@@ -157,7 +143,7 @@ function Viewer({ map, onError }: { map: MapDetails; onError: (message: string) 
             {settings.debug && <DebugWindow world={world} />}
             {/* Only hidden, so that the rules stay after flying around. */}
             <div className={cn('pointer-events-auto absolute top-0 right-0 flex max-h-full max-w-full', (locked || !sidebar) && 'hidden')}>
-              <Sidebar editor={editor} mapName={map.name} />
+              <Sidebar editor={editor} map={map} world={world} />
             </div>
           </div>
           {followed && (
@@ -205,34 +191,13 @@ function Viewer({ map, onError }: { map: MapDetails; onError: (message: string) 
   )
 }
 
-/** Separate from the viewer, so that looking around redraws only this panel. */
-function Info({ world, message }: { world: World; message: Editor['message'] }) {
-  const [target, setTarget] = useState<string | null>(null)
-  const [status, setStatus] = useState<ConnectionStatus>('connecting')
-
-  useEffect(() => {
-    const unsubscribe = [
-      world.subscribe('target', setTarget),
-      world.subscribe('connection', setStatus),
-    ]
-    return () => unsubscribe.forEach((stop) => stop())
-  }, [world])
-
+/** Whose build it was before it was copied. */
+function Origin({ origin: { id, title, author, published } }: { origin: NonNullable<MapDetails['origin']> }) {
   return (
-    <div className={cn(panel, 'grid max-w-full gap-0.5 px-3 py-2 text-xs tabular-nums')}>
-      {status === 'offline' && <p className="text-destructive">Connection lost, reconnecting…</p>}
-      {message && <p role="status" className={cn(message.error && 'text-destructive')}>{message.text}</p>}
-      {target && <p className="font-medium break-all">{target}</p>}
-      <p className="text-muted-foreground">Drag to look, WASD to move, Space and Shift for height</p>
-    </div>
-  )
-}
-
-function Crosshair() {
-  return (
-    <div className="pointer-events-none absolute top-1/2 left-1/2 size-5 -translate-1/2 mix-blend-difference">
-      <div className="absolute top-0 left-1/2 h-full w-0.5 -translate-x-1/2 bg-white" />
-      <div className="absolute top-1/2 left-0 h-0.5 w-full -translate-y-1/2 bg-white" />
-    </div>
+    <p className="truncate text-xs text-muted-foreground">
+      Copied from {published
+        ? <Link className="underline underline-offset-2 hover:text-foreground" to={`/community/${id}`}>{title}</Link>
+        : title} by <Link className="underline underline-offset-2 hover:text-foreground" to={`/u/${encodeURIComponent(author)}`}>{author}</Link>
+    </p>
   )
 }

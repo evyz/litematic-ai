@@ -26,14 +26,15 @@ func mapError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "not found")
-	case errors.Is(err, store.ErrNotAuthor), errors.Is(err, store.ErrNotOwner):
+	case errors.Is(err, store.ErrNotAuthor), errors.Is(err, store.ErrNotOwner), errors.Is(err, store.ErrNotPublisher):
 		writeError(w, http.StatusForbidden, "forbidden", err.Error())
 	case errors.Is(err, store.ErrTooLarge), errors.Is(err, store.ErrOutside), errors.Is(err, store.ErrExport):
 		writeError(w, http.StatusUnprocessableEntity, "unprocessable", err.Error())
 	case errors.Is(err, store.ErrFunds):
 		writeError(w, http.StatusPaymentRequired, "insufficient_tokens", err.Error())
 	case errors.Is(err, store.ErrChatBusy), errors.Is(err, store.ErrQueueFull), errors.Is(err, errNotReady),
-		errors.Is(err, store.ErrHistoryChanged), errors.Is(err, store.ErrGroupMoved), errors.Is(err, store.ErrAlreadyMember):
+		errors.Is(err, store.ErrHistoryChanged), errors.Is(err, store.ErrGroupMoved), errors.Is(err, store.ErrAlreadyMember),
+		errors.Is(err, store.ErrPublished):
 		writeError(w, http.StatusConflict, "conflict", err.Error())
 	default:
 		internalError(w, err)
@@ -150,7 +151,10 @@ func (s *server) downloadVersion(w http.ResponseWriter, r *http.Request, user st
 		mapError(w, err)
 		return
 	}
-	name := fmt.Sprintf("%s v%d.litematic", m.Name, number)
+	writeFile(w, fmt.Sprintf("%s v%d.litematic", m.Name, number), file)
+}
+
+func writeFile(w http.ResponseWriter, name string, file []byte) {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
 	w.Write(file)

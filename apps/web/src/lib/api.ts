@@ -1,4 +1,6 @@
+import type { Columns } from '@/world/chunks'
 import type { BuildPreview } from '@/world/ghost'
+import { parsePublishedWorld } from '@/world/published'
 import { clearCameras } from './saved-cameras'
 
 export interface MapSummary {
@@ -13,8 +15,9 @@ export interface MapSummary {
 
 export interface MapDetails extends MapSummary {
   palette: string[]
-  /** Non-empty chunk columns and the range of their sections. */
-  columns: { cx: number; cz: number; minCy: number; maxCy: number }[]
+  columns: Columns
+  /** The published build this project was copied from. It may be unpublished already. */
+  origin?: { id: number; title: string; author: string; published: boolean }
 }
 
 export class ApiError extends Error {
@@ -150,6 +153,8 @@ export interface Version {
   kind: string
   size: number
   createdAt: string
+  /** Set while everyone can see this version. */
+  publicationId?: number
 }
 
 export const listVersions = (id: string, signal: AbortSignal) =>
@@ -159,6 +164,57 @@ export const createVersion = (id: string) => post<Version>(`${mapPath(id)}/versi
 
 export const downloadVersion = async (id: string, number: number) =>
   (await send(`${mapPath(id)}/versions/${number}/file`)).blob()
+
+/** A version of a project that everyone can see and copy. */
+export interface Publication {
+  id: number
+  title: string
+  description: string
+  width: number
+  height: number
+  length: number
+  blocks: number
+  createdAt: string
+  author: string
+  hasPreview: boolean
+  mine: boolean
+}
+
+const publicationPath = (id: number | string) => `/publications/${encodeURIComponent(id)}`
+
+/** Only for the owner of the project. */
+export function publish(mapId: string, version: number, title: string, description: string, picture: Blob | null) {
+  const body = new FormData()
+  body.append('title', title)
+  body.append('description', description)
+  if (picture) body.append('preview', picture)
+  return request<Publication>(`${mapPath(mapId)}/versions/${version}/publish`, { method: 'POST', body })
+}
+
+/** The newest first. The next page starts before the last id. */
+export function listPublications(author: string | undefined, before: number | undefined, signal?: AbortSignal) {
+  const query = new URLSearchParams()
+  if (author !== undefined) query.set('author', author)
+  if (before !== undefined) query.set('before', String(before))
+  return request<{ publications: Publication[]; hasMore: boolean }>(`/publications?${query}`, { signal })
+}
+
+export const getPublication = (id: string, signal?: AbortSignal) =>
+  request<Publication>(publicationPath(id), { signal })
+
+export const getPublishedWorld = async (id: string, signal?: AbortSignal) =>
+  parsePublishedWorld(await (await send(`${publicationPath(id)}/world`, { signal })).arrayBuffer())
+
+export const getPicture = async (id: number, signal?: AbortSignal) =>
+  (await send(`${publicationPath(id)}/preview`, { signal })).blob()
+
+export const downloadPublication = async (id: number) => (await send(`${publicationPath(id)}/file`)).blob()
+
+/** Creates an own project and returns its id. */
+export const copyPublication = (id: number) => post<{ id: string }>(`${publicationPath(id)}/copy`)
+
+/** Only for the author. */
+export const unpublish = (id: number) => request<void>(publicationPath(id), { method: 'DELETE' })
 
 export function createMap(name: string, file: File) {
   const body = new FormData()
