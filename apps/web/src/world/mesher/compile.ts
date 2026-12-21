@@ -23,6 +23,10 @@ export interface Quad {
   shade: number
   /** Index in DIRECTIONS of the neighbour that can hide this quad, or -1. */
   neighbour: number
+  /** Index in DIRECTIONS of where it looks, -1 for a diagonal one. */
+  direction: number
+  /** Quads that cover the whole block and look the same have one non-zero number, so they can be merged. */
+  merge: number
 }
 
 export interface CompiledBlock {
@@ -52,6 +56,7 @@ export function compilePalette(palette: string[]): CompiledPalette {
   const textures: TextureRequest[] = []
   const layers = new Map<string, number>()
   const groups = new Map<string, number>()
+  const merges = new Map<string, number>()
 
   const layerOf = (name: string, kind: TextureKind) => {
     let layer = layers.get(name)
@@ -68,11 +73,21 @@ export function compilePalette(palette: string[]): CompiledPalette {
     return groups.get(type.name)!
   }
 
+  const mergeOf = (quad: Quad, translucent: boolean) => {
+    if (!coversBlock(quad)) return 0
+    // Solid and translucent quads go to different meshes.
+    const key = [translucent, quad.layer, quad.shade, ...quad.corners, ...quad.uv].join()
+    if (!merges.has(key)) merges.set(key, merges.size + 1)
+    return merges.get(key)!
+  }
+
   const blocks = palette.map((key) => {
     const state = parseState(key)
     const type = blockType(state.name)
     const model = type.geometry(state)
-    const compile = (boxes: Box[]) => boxes.flatMap((b) => boxQuads(b, (name) => layerOf(name, type.render)))
+    const compile = (boxes: Box[]) => boxes
+      .flatMap((b) => boxQuads(b, (name) => layerOf(name, type.render)))
+      .map((quad) => ({ ...quad, merge: mergeOf(quad, type.render === 'translucent') }))
     const quads = compile(model.boxes)
     if (model.cross) quads.push(...crossQuads(layerOf(model.cross, 'plant')))
     return {
@@ -100,9 +115,19 @@ function boxQuads(b: Box, layerOf: (name: string) => number): Quad[] {
       corners, uv, shade: Math.round(shade * 255),
       layer: layerOf(b.textures[face]),
       neighbour: touchesBorder(b, face) ? direction : -1,
+      direction, merge: 0,
     })
   })
   return quads
+}
+
+/** Whether the quad and its texture take a whole side of the block, at any depth. */
+function coversBlock({ corners, uv, direction }: Quad): boolean {
+  const whole = (v: number) => v === 0 || v === 16
+  const flat = direction >> 1 // directions go in pairs: x, y, z
+  // Two corners in the same place would mean that the texture is only a line.
+  const spans = uv[0] !== uv[4] && uv[1] !== uv[5]
+  return spans && uv.every(whole) && corners.every((v, i) => i % 3 === flat || whole(v))
 }
 
 function touchesBorder(b: Box, face: Face): boolean {
@@ -144,6 +169,6 @@ function crossQuads(layer: number): Quad[] {
   ]
   return planes.map(([x0, z0, x1, z1]) => ({
     corners: [x0, 0, z0, x1, 0, z1, x1, 16, z1, x0, 16, z0],
-    uv, layer, shade: 230, neighbour: -1,
+    uv, layer, shade: 230, neighbour: -1, direction: -1, merge: 0,
   }))
 }

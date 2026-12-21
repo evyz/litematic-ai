@@ -4,7 +4,8 @@ import * as THREE from 'three'
 
 const vertexShader = /* glsl */ `
   in vec4 tex;
-  out vec2 vUv;
+  // Centroid: on the edge of a face the texture must not start again from the other side.
+  centroid out vec2 vUv;
   flat out float vLayer;
   flat out float vShade;
 
@@ -18,7 +19,7 @@ const vertexShader = /* glsl */ `
 
 const fragmentShader = /* glsl */ `
   uniform sampler2DArray blocks;
-  in vec2 vUv;
+  centroid in vec2 vUv;
   flat in float vLayer;
   flat in float vShade;
   out vec4 color;

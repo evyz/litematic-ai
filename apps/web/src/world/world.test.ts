@@ -5,8 +5,8 @@ import { blockType, isKnownBlock } from './blocks/registry'
 import { UnknownBlock } from './blocks/shapes'
 import { parseState, type Box } from './blocks/types'
 import { blockIndex, parseChunkFrame, shouldKeep } from './chunks'
-import { compilePalette, DIRECTIONS } from './mesher/compile'
-import { meshSection } from './mesher/mesh'
+import { compilePalette, DIRECTIONS, type Quad } from './mesher/compile'
+import { meshSection, type MeshData } from './mesher/mesh'
 import { raycast } from './raycast'
 
 const boxesOf = (key: string): Box[] => {
@@ -150,22 +150,68 @@ describe('section mesh', () => {
 
   test('hides faces between solid blocks', () => {
     expect(count(meshSection(section([0, 0, 0, 1]), none, blocks).solid)).toBe(6)
-    expect(count(meshSection(section([0, 0, 0, 1], [1, 0, 0, 1]), none, blocks).solid)).toBe(10)
+    // Two blocks look like one long block.
+    expect(count(meshSection(section([0, 0, 0, 1], [1, 0, 0, 1]), none, blocks).solid)).toBe(6)
     // The slab loses its bottom, the stone keeps the face that the slab covers.
     expect(count(meshSection(section([0, 0, 0, 1], [0, 1, 0, 3]), none, blocks).solid)).toBe(11)
   })
   test('glass does not hide stone and joins with glass', () => {
     const mesh = meshSection(section([0, 0, 0, 1], [1, 0, 0, 2], [2, 0, 0, 2]), none, blocks)
     expect(count(mesh.solid)).toBe(6)
-    expect(count(mesh.translucent)).toBe(9)
+    expect(count(mesh.translucent)).toBe(5)
   })
   test('looks into neighbour sections', () => {
     const neighbours = DIRECTIONS.map(({ face }) => (face === 'west' ? section([15, 3, 4, 1]) : undefined))
     expect(count(meshSection(section([0, 3, 4, 1]), neighbours, blocks).solid)).toBe(5)
   })
   test('handles a full section', () => {
-    expect(count(meshSection(new Uint16Array(4096).fill(1), none, blocks).solid)).toBe(6 * 256)
+    expect(count(meshSection(new Uint16Array(4096).fill(1), none, blocks).solid)).toBe(6)
   })
+})
+
+test('merged faces show the same as one face for each block', () => {
+  const palette = ['air', 'stone', 'oak_log[axis=x]', 'oak_log[axis=z]', 'grass_block', 'glass', 'water', 'oak_leaves',
+    'oak_slab[type=bottom]', 'oak_slab[type=top]', 'oak_stairs[facing=east,half=top,shape=straight]', 'poppy']
+  const { blocks } = compilePalette(palette.map((name) => `minecraft:${name}`))
+  const alone = (quads: Quad[]) => quads.map((quad) => ({ ...quad, merge: 0 }))
+  const notMerged = blocks.map((b) => ({ ...b, quads: alone(b.quads), covered: b.covered && alone(b.covered) }))
+
+  /** Cuts big faces back into blocks. Corners stay in order, so turned and mirrored textures are noticed. */
+  const cut = (mesh: MeshData | null) => {
+    const faces: string[] = []
+    for (let q = 0; mesh && q < mesh.position.length; q += 16) {
+      const corner = (i: number) => [...mesh.position.slice(q + i * 4, q + i * 4 + 3), ...mesh.tex.slice(q + i * 4, q + i * 4 + 2)]
+      const [first, second, , last] = [corner(0), corner(1), corner(2), corner(3)] as [number[], number[], number[], number[]]
+      const blocksIn = (end: number[]) => Math.max(1, ...[0, 1, 2].map((k) => Math.abs(end[k]! - first[k]!) / 16)) | 0
+      const width = blocksIn(second), height = blocksIn(last)
+      for (let w = 0; w < width; w++) for (let h = 0; h < height; h++) {
+        const points = [[w, h], [w + 1, h], [w + 1, h + 1], [w, h + 1]].map(([i, j]) =>
+          first.map((v, k) => v + ((second[k]! - v) * i!) / width + ((last[k]! - v) * j!) / height))
+        // The texture repeats every 16.
+        const start = [3, 4].map((k) => Math.floor(Math.min(...points.map((p) => p[k]!)) / 16) * 16)
+        faces.push([...points.flatMap((p) => [p[0], p[1], p[2], p[3]! - start[0]!, p[4]! - start[1]!]), mesh.tex[q + 2], mesh.tex[q + 3]].join())
+      }
+    }
+    return faces.sort()
+  }
+
+  let seed = 1
+  const random = (max: number) => (seed = (seed * 48271) % 2147483647) % max
+  const none = DIRECTIONS.map(() => undefined)
+  for (let i = 0; i < 20; i++) {
+    // Boxes of one block, one over another, give faces of every size.
+    const data = new Uint16Array(4096)
+    for (let n = 0; n < 30; n++) {
+      const from = [random(16), random(16), random(16)], size = [random(9), random(9), random(9)], id = random(palette.length)
+      for (let x = from[0]!; x < Math.min(16, from[0]! + size[0]!); x++)
+        for (let y = from[1]!; y < Math.min(16, from[1]! + size[1]!); y++)
+          for (let z = from[2]!; z < Math.min(16, from[2]! + size[2]!); z++) data[blockIndex(x, y, z)] = id
+    }
+    const merged = meshSection(data, none, blocks), plain = meshSection(data, none, notMerged)
+    expect(merged.solid!.index.length).toBeLessThan(plain.solid!.index.length)
+    expect(cut(merged.solid)).toEqual(cut(plain.solid))
+    expect(cut(merged.translucent)).toEqual(cut(plain.translucent))
+  }
 })
 
 test('raycast', () => {

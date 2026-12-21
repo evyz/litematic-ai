@@ -21,7 +21,7 @@ const TINTS: [RegExp, [number, number, number]][] = [
 
 /**
  * One layer per texture. Unlike in an atlas, textures never bleed into each other,
- * so mipmaps work and faces can later be merged with a repeating texture.
+ * so mipmaps work and the texture can repeat on merged faces.
  */
 export async function createTextureArray(requests: TextureRequest[]): Promise<THREE.DataArrayTexture> {
   const count = Math.max(1, requests.length)
@@ -35,6 +35,7 @@ export async function createTextureArray(requests: TextureRequest[]): Promise<TH
   })
 
   const texture = new THREE.DataArrayTexture(data, SIZE, SIZE, count)
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping
   texture.magFilter = THREE.NearestFilter
   texture.minFilter = THREE.NearestMipmapLinearFilter
   texture.generateMipmaps = true
