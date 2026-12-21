@@ -12,9 +12,10 @@ up: env
 down:
 	docker compose down
 
+# All tests, Docker must be running: the API gets a temporary Postgres and Redis
 test:
 	cd services/payments && go test ./...
-	cd services/api && go test ./...
+	bash scripts/test-api.sh
 	cd apps/web && npm ci && npx tsc --noEmit && npm test
 	docker build -q -t litematic-ai-ai-test --target test -f services/ai/Dockerfile . && docker run --rm litematic-ai-ai-test
 

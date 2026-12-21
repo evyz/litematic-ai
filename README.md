@@ -38,6 +38,28 @@ the client with hot reload on http://localhost:5173.
 
 Blocks use generated textures until a texture pack is added, see [apps/web/assets](apps/web/assets/README.md).
 
+## Performance
+
+Equal faces of neighbouring blocks are merged into one big face with a repeating texture (greedy meshing).
+Measured on a map of 875 sections and 293,000 blocks, render distance 8, 1920×1080, Apple M6:
+
+| | Before | After |
+|---|---|---|
+| Triangles, whole map | 1,260,752 | 415,348 |
+| Geometry, whole map | 55.5 MB | 18.3 MB |
+| Meshing the whole map | 77 ms | 66 ms |
+| Frame, almost everything in view | 2.4 ms | 1.7 ms |
+| Frame, inside the build | 1.2 ms | 0.9 ms |
+
+A frame is the median of rendering 60 frames in a row and waiting for the GPU, so the refresh rate of the
+screen does not limit it.
+
+| Before | After |
+|---|---|
+| ![Before: every block face is separate](docs/performance/faces-before.jpg) | ![After: equal faces are merged](docs/performance/faces-after.jpg) |
+
+Every face has a random color here. The full report is in [docs/performance](docs/performance/index.html), open it in a browser.
+
 ## Accounts
 
 Log in with `test` / `test` or `test2` / `test2`, or sign up. Accounts and passwords are kept by Keycloak, but users never see it:
@@ -90,11 +112,9 @@ underestimate input. Use a provider that returns prompt and completion usage. Mi
 plan costs at most the reservation. Failure, cancellation and timeout release it without charge.
 For **Not enough tokens**, top up and select **Try again** in the chat.
 
-Run the integration tests of the wallet and of shared projects against a disposable Postgres database with schema
-creation privileges and a disposable Redis 8.
-Set PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE and REDIS_URL, then run
-`cd services/api && DB_TEST=1 go test -count=1 -v ./internal/api -run Postgres`.
-Every test creates and drops its own schema.
+`make test` also runs the integration tests of the wallet, shared projects and builds: `scripts/test-api.sh` starts a
+temporary Postgres and Redis for them and removes both at the end. Your data is not touched. To run only some of them:
+`bash scripts/test-api.sh ./internal/api -run Wallet -v`. Plain `go test ./...` skips them.
 
 ### Evals
 

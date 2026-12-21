@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>litematic-ai: rendering performance</title>
+<style>
+  :root { color-scheme: light dark; --page: #f7f7f5; --surface: #fff; --ink: #191919; --muted: #666; --line: #e7e7e7; --bar: #257de0 }
+  @media (prefers-color-scheme: dark) { :root { --page: #101010; --surface: #191919; --ink: #efefef; --muted: #9c9c9c; --line: #303030; --bar: #338ced } }
+  * { box-sizing: border-box }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.6 system-ui, sans-serif }
+  main { max-width: 880px; margin: 0 auto; padding: 48px 16px 80px }
+  h1 { font-size: 32px; line-height: 1.2; margin: 0 0 12px; text-wrap: balance }
+  h2 { font-size: 21px; margin: 52px 0 10px }
+  p { margin: 0 0 14px; max-width: 68ch }
+  .muted, figcaption { color: var(--muted); font-size: 14px }
+  code { font: 0.9em ui-monospace, monospace }
+  figure { margin: 18px 0 }
+  figcaption { margin-top: 8px }
+  img { display: block; width: 100%; height: auto }
+  .compare { position: relative; border-radius: 10px; overflow: hidden }
+  .compare .after { position: absolute; inset: 0; clip-path: inset(0 0 0 var(--at, 50%)) }
+  .compare::after { content: ""; position: absolute; top: 0; bottom: 0; left: var(--at, 50%); width: 2px; margin-left: -1px; background: #fff; pointer-events: none }
+  .compare span { position: absolute; top: 10px; padding: 2px 10px; border-radius: 6px; background: #000b; color: #fff; font-size: 13px; pointer-events: none }
+  .compare input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize }
+  .compare:focus-within { outline: 2px solid var(--bar); outline-offset: 3px }
+  .result { border-radius: 10px }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px }
+  .bar { display: grid; grid-template-columns: 190px 1fr; gap: 12px; align-items: center; padding: 7px 0; font-size: 14px }
+  .bar div { display: flex; align-items: center; gap: 8px; padding-right: 80px; border-left: 1px solid var(--line) }
+  .bar i { flex: none; height: 20px; width: var(--w); background: var(--bar); border-radius: 0 4px 4px 0 }
+  .bar b { font-weight: 600; font-variant-numeric: tabular-nums }
+  .scroll { overflow-x: auto }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums }
+  th, td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap }
+  th:first-child, td:first-child { text-align: left; white-space: normal }
+  th { color: var(--muted); font-weight: 500 }
+  li { margin-bottom: 10px; max-width: 68ch }
+  ul, ol { padding-left: 22px }
+  @media (max-width: 560px) { .bar { grid-template-columns: 1fr; gap: 4px } }
+</style>
+</head>
+<body>
+<main>
+  <h1>A third of the triangles, the same picture</h1>
+  <p>litematic-ai shows Minecraft builds in the browser with Three.js. I measured the renderer on the largest map
+    I have, a temple of 293,000 blocks, and then merged the faces of neighbouring blocks. Here is what changed.</p>
+
+  <figure>
+    <div class="compare">
+      <img src="faces-before.jpg" width="1280" height="720" alt="Before: every block face has its own color, the temple looks like noise">
+      <img class="after" src="faces-after.jpg" width="1280" height="720" alt="After: walls and floors consist of large single-color rectangles">
+      <span style="left:10px">Before</span><span style="right:10px">After</span>
+      <input type="range" min="0" max="100" value="50" aria-label="Compare before and after" oninput="this.parentNode.style.setProperty('--at', this.value + '%')">
+    </div>
+    <figcaption>Every face that goes to the GPU has a random color. Drag to compare.</figcaption>
+  </figure>
+  <figure>
+    <img class="result" src="result.jpg" width="1280" height="720" alt="The same view with normal textures">
+    <figcaption>The same view with textures, after the change.</figcaption>
+  </figure>
+
+  <h2>Triangles on the whole map</h2>
+  <div class="card">
+    <div class="bar"><span>All faces of all blocks</span><div><i style="--w:100%"></i><b>3,515,988</b></div></div>
+    <div class="bar"><span>Hidden faces removed</span><div><i style="--w:35.9%"></i><b>1,260,752</b></div></div>
+    <div class="bar"><span>Equal faces merged</span><div><i style="--w:11.8%"></i><b>415,348</b></div></div>
+  </div>
+  <p class="muted" style="margin-top:10px">The first number is calculated. The viewer never drew hidden faces, so the second one is my “before”.</p>
+
+  <h2>Before and after merging</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Whole map</th><th>Before</th><th>After</th><th>Change</th></tr></thead>
+    <tbody>
+      <tr><td>Triangles</td><td>1,260,752</td><td>415,348</td><td>−67%</td></tr>
+      <tr><td>Geometry in memory</td><td>55.5 MB</td><td>18.3 MB</td><td>−67%</td></tr>
+      <tr><td>Building all 875 sections</td><td>77 ms</td><td>66 ms</td><td>−14%</td></tr>
+    </tbody>
+  </table></div>
+  <div class="scroll" style="margin-top:24px"><table>
+    <thead><tr><th>Time of one frame</th><th>Triangles in view</th><th>Before</th><th>After</th><th>Change</th></tr></thead>
+    <tbody>
+      <tr><td>From above, almost everything in view</td><td>1,107,470 → 360,478</td><td>2.38 ms</td><td>1.71 ms</td><td>−28%</td></tr>
+      <tr><td>Inside the temple</td><td>547,990 → 172,178</td><td>1.18 ms</td><td>0.94 ms</td><td>−20%</td></tr>
+      <tr><td>From outside, at a corner</td><td>195,524 → 67,758</td><td>0.42 ms</td><td>0.33 ms</td><td>−21%</td></tr>
+    </tbody>
+  </table></div>
+  <p style="margin-top:14px">On my machine the viewer ran at 120 FPS, the limit of the screen, before the change as well.
+    The gain is spare time in each frame and less memory. I have not measured a weak GPU yet.</p>
+  <p>Frame time falls less than the triangle count: the same pixels are still filled, and the number of draw calls did not change.</p>
+
+  <h2>What I did</h2>
+  <ol>
+    <li><strong>Merged equal faces (greedy meshing).</strong> Inside a 16×16×16 section, neighbouring faces with the same
+      texture and brightness become one rectangle, as wide and then as high as possible. It also works for the tops of slabs and water.</li>
+    <li><strong>Repeated the texture on merged faces.</strong> Each texture is its own layer of a texture array, not a part
+      of an atlas, so it can repeat without bleeding into others. Centroid sampling keeps the opposite side of a texture from showing on edges.</li>
+    <li><strong>Kept faces inside their section.</strong> An edit still rebuilds only its own section and the ones next to it.</li>
+  </ol>
+  <p>The viewer already had these:</p>
+  <ul>
+    <li>Faces between solid blocks are never built.</li>
+    <li>Meshes are built in a Web Worker, so the page does not freeze, and are handed over without copying.</li>
+    <li>A vertex takes 16 bytes: positions and texture coordinates are 16-bit integers.</li>
+    <li>Sections outside the view are not drawn, and only chunks around the camera are loaded.</li>
+  </ul>
+
+  <h2>Is it really the same picture?</h2>
+  <p>A test builds random sections with and without merging, cuts the big faces back into blocks and compares every
+    corner and texture coordinate. I also compared 1920×1080 frames of three maps in four views, pixel by pixel: between 4 and
+    305 of 2 million pixels differ noticeably (by more than 40 of 255). Smaller differences come from texture filtering and are not visible to the eye.</p>
+
+  <h2>How I measured</h2>
+  <ul>
+    <li>Apple M6, 1920×1080, render distance of 8 chunks, December 2026.</li>
+    <li>A frame is the median of 5 runs. Each run draws 60 frames in a row and waits for the GPU, so the refresh rate of the
+      screen does not limit the result. A second round gave the same numbers within 0.03 ms.</li>
+    <li>“Before” and “after” frames come from one build of the app with merging turned off and on.</li>
+    <li>Section building is the median of 10 runs over the whole map in Node.js, after a warm-up.</li>
+  </ul>
+</main>
+</body>
+</html>

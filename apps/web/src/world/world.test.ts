@@ -4,7 +4,7 @@ import { COMMON_BLOCKS } from './blocks/common'
 import { blockType, isKnownBlock } from './blocks/registry'
 import { UnknownBlock } from './blocks/shapes'
 import { parseState, type Box } from './blocks/types'
-import { blockIndex, parseChunkFrame, shouldKeep } from './chunks'
+import { blockIndex, fogRange, parseChunkFrame, shouldKeep } from './chunks'
 import { compilePalette, DIRECTIONS, type Quad } from './mesher/compile'
 import { meshSection, type MeshData } from './mesher/mesh'
 import { raycast } from './raycast'
@@ -246,6 +246,17 @@ test('every suggested block is known', () => {
   expect(new Set(COMMON_BLOCKS).size).toBe(COMMON_BLOCKS.length)
   expect(isKnownBlock('minecraft:oak_log[axis=x]')).toBe(true)
   expect(isKnownBlock('grss_blok')).toBe(false)
+})
+
+test('fog hides everything before the nearest edge of the loaded chunks', () => {
+  for (let radius = 1; radius <= 8; radius++) {
+    const [start, end] = fogRange({ fog: true, radius })!
+    expect(start).toBeLessThan(end)
+    // The camera is at the very end of chunk 0, the last loaded chunk is number radius.
+    expect(end).toBeLessThanOrEqual((radius + 1) * 16 - 16)
+  }
+  expect(fogRange({ fog: false, radius: 4 })).toBeNull()
+  expect(fogRange({ fog: true, radius: 0 })).toBeNull()
 })
 
 test('columns are kept one chunk further than the radius', () => {

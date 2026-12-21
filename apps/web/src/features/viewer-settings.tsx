@@ -13,13 +13,18 @@ export interface ViewerSettings extends WorldSettings {
 
 const STORAGE_KEY = 'viewer.settings'
 
-const DEFAULTS: ViewerSettings = { speed: 16, radius: 4, sensitivity: 10, fov: 70, debug: true }
+const DEFAULTS: ViewerSettings = { speed: 16, radius: 4, sensitivity: 10, fov: 70, fog: true, debug: true }
 
-const SLIDERS: { key: keyof WorldSettings; label: string; min: number; max: number }[] = [
+const SLIDERS: { key: Exclude<keyof WorldSettings, 'fog'>; label: string; min: number; max: number }[] = [
   { key: 'speed', label: 'Camera speed, blocks/s', min: 1, max: 100 },
   { key: 'sensitivity', label: 'Mouse sensitivity', min: 1, max: 30 },
   { key: 'fov', label: 'Field of view, degrees', min: 30, max: 110 },
   { key: 'radius', label: 'Render distance, chunks', min: 0, max: MAX_RADIUS },
+]
+
+const SWITCHES: { key: 'fog' | 'debug'; label: string }[] = [
+  { key: 'fog', label: 'Fog at the render distance' },
+  { key: 'debug', label: 'Debug window (F3)' },
 ]
 
 export function loadSettings(): ViewerSettings {
@@ -30,7 +35,10 @@ export function loadSettings(): ViewerSettings {
       const value = saved[key]
       if (Number.isInteger(value) && value! >= min && value! <= max) settings[key] = value!
     }
-    if (typeof saved.debug === 'boolean') settings.debug = saved.debug
+    for (const { key } of SWITCHES) {
+      const value = saved[key]
+      if (typeof value === 'boolean') settings[key] = value
+    }
   } catch {
     // Broken settings are the same as no settings.
   }
@@ -67,10 +75,12 @@ export function SettingsPopover({ settings, onChange }: Props) {
             />
           </div>
         ))}
-        <div className="flex items-center justify-between">
-          <Label htmlFor="debug">Debug window (F3)</Label>
-          <Switch id="debug" checked={settings.debug} onCheckedChange={(debug) => onChange({ ...settings, debug })} />
-        </div>
+        {SWITCHES.map(({ key, label }) => (
+          <div key={key} className="flex items-center justify-between">
+            <Label htmlFor={key}>{label}</Label>
+            <Switch id={key} checked={settings[key]} onCheckedChange={(on) => onChange({ ...settings, [key]: on })} />
+          </div>
+        ))}
         <Button variant="outline" size="sm" onClick={() => onChange(DEFAULTS)}>Reset to defaults</Button>
       </PopoverContent>
     </Popover>

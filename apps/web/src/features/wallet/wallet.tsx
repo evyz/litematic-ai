@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CoinsIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Link } from "react-router"
 import { onAccountEvent } from '@/lib/account-events'
 import { createPayment, getWallet, type Wallet } from '@/lib/api'
@@ -71,12 +72,18 @@ export function TopUp() {
 
 export function WalletMenu({ wallet, error, refresh }: ReturnType<typeof useWallet>) {
   return (
-    <details className="text-xs tabular-nums">
-      <summary className="flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1" aria-label="Token balance">
-        <CoinsIcon size={14} />{wallet ? format(wallet.balance) : error ? 'Retry' : '…'}
-      </summary>
-      <div className="absolute right-0 top-full z-20 mt-2 w-full rounded-lg border bg-background p-3 shadow-lg">
-        {error && <button onClick={refresh}>{error} · Retry</button>}
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button size="xs" variant="outline" className="tabular-nums" aria-label="Token balance">
+          <CoinsIcon /> {wallet ? format(wallet.balance) : error ? 'Unavailable' : '…'}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="block p-3 text-xs tabular-nums">
+        {error && (
+          <div role="alert" className="mb-2 flex items-center justify-between gap-2 text-destructive">
+            {error} <Button size="xs" variant="outline" onClick={() => void refresh()}>Retry</Button>
+          </div>
+        )}
         {wallet && <>
           <p className="flex justify-between">Available <strong>{format(wallet.balance - wallet.reserved)}</strong></p>
           <p className="flex justify-between">Reserved <span>{format(wallet.reserved)}</span></p>
@@ -100,7 +107,7 @@ export function WalletMenu({ wallet, error, refresh }: ReturnType<typeof useWall
             ))}
           </ol>
         </>}
-      </div>
-    </details>
+      </PopoverContent>
+    </Popover>
   )
 }

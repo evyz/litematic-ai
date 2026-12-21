@@ -34,6 +34,16 @@ export function parseChunkFrame(buffer: ArrayBuffer): Chunk {
   }
 }
 
+/**
+ * Where the fog starts and where it hides everything, in blocks from the camera, or null without fog.
+ * The nearest edge of the loaded area is radius chunks away, when the camera is about to leave its chunk.
+ */
+export function fogRange({ fog, radius }: { fog: boolean; radius: number }): [number, number] | null {
+  // Only the chunk of the camera is loaded: its edge may be right here.
+  if (!fog || radius === 0) return null
+  return [radius * 16 * 0.6, radius * 16]
+}
+
 /** The server forgets sent columns by the same rule, see forget in ws.go. */
 export function shouldKeep(pos: { cx: number; cz: number }, camera: { cx: number; cz: number }, radius: number) {
   return Math.max(Math.abs(pos.cx - camera.cx), Math.abs(pos.cz - camera.cz)) <= radius + 1

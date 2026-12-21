@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { MapDetails } from '@/lib/api'
 import type { CameraPose } from '@/lib/saved-cameras'
-import { blockIndex, chunkKey, shouldKeep, type Chunk } from './chunks'
+import { blockIndex, chunkKey, fogRange, shouldKeep, type Chunk } from './chunks'
 import { Events, type Attention } from './events'
 import { Ghost, type BuildPreview } from './ghost'
 import { KeyboardAdapter } from './input/keyboard'
@@ -12,7 +12,7 @@ import type { FromWorker, ToWorker } from './mesher/worker'
 import { People, samePose, type Held, type Person } from './people'
 import { raycast, type Hit } from './raycast'
 import { createSectionMeshes, type LayerKind, type Materials } from './render/geometry'
-import { createMaterials } from './render/materials'
+import { createMaterials, setFog } from './render/materials'
 import { createTextureArray } from './render/textures'
 import { SelectionBox, type Box, type Vec3 } from './selection'
 import { ChunkSocket } from './socket'
@@ -26,6 +26,8 @@ export interface WorldSettings {
   sensitivity: number
   /** Vertical field of view in degrees. */
   fov: number
+  /** Hides the edge of the loaded chunks. */
+  fog: boolean
 }
 
 export interface DebugInfo {
@@ -54,6 +56,7 @@ interface LoadedChunk extends Chunk {
   meshes: THREE.Mesh[]
 }
 
+const SKY = new THREE.Color('#8fb7e3')
 const RADIANS_PER_PIXEL = 0.00025 // at sensitivity 1
 const TARGET_DISTANCE = 100
 const REPORT_CAMERA_EVERY = 500 // milliseconds
@@ -118,7 +121,7 @@ export class World {
     this.resizeObserver.observe(container)
     this.resize()
 
-    this.scene.background = new THREE.Color('#8fb7e3')
+    this.scene.background = SKY
     this.outline = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004)),
       new THREE.LineBasicMaterial({ color: '#000000' }),
@@ -219,6 +222,7 @@ export class World {
       this.camera.fov = settings.fov
       this.camera.updateProjectionMatrix()
     }
+    this.updateFog()
     if (settings.radius !== old.radius && this.cameraChunk) {
       this.enterChunk(this.cameraChunk.cx, this.cameraChunk.cz)
     }
@@ -297,10 +301,15 @@ export class World {
       return
     }
     this.materials = createMaterials(textures)
+    this.updateFog()
     // Some meshes may have arrived before the textures.
     for (const { meshes } of this.chunks.values()) {
       for (const mesh of meshes) mesh.material = this.materials[mesh.userData.kind as LayerKind]
     }
+  }
+
+  private updateFog() {
+    if (this.materials) setFog(this.materials, SKY, fogRange(this.settings))
   }
 
   private resize() {

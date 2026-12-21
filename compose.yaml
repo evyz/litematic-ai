@@ -78,6 +78,7 @@ services:
       - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:${PAYMENTS_PORT:-8090}:8090"
+    restart: unless-stopped
 
   # Only short-lived data, so nothing is written to the disk.
   redis:

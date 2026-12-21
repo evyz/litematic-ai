@@ -23,7 +23,7 @@ interface Props {
 export function ChatPanel({ chats, mapId, onPlace }: Props) {
   const [composing, setComposing] = useState(false)
   const { openId, open, queue, error, select } = chats
-  const { wallet } = chats.wallet
+  const { wallet, error: walletError, refresh } = chats.wallet
   const low = !wallet || wallet.balance - wallet.reserved < MIN_TOKENS
   const inChat = openId !== null || composing
   const busy = open?.generations.some((g) => g.status === 'queued' || g.status === 'running') ?? false
@@ -74,10 +74,16 @@ export function ChatPanel({ chats, mapId, onPlace }: Props) {
           Only {open.author} can write here. You can place the builds or start your own chat.
         </p>
       )}
+      {!wallet && walletError && (
+        <div role="alert" className="flex items-center justify-between gap-2 text-xs text-destructive">
+          Could not load the balance: {walletError}
+          <Button size="xs" variant="outline" onClick={() => void refresh()}>Retry</Button>
+        </div>
+      )}
       {inChat && (!openId || open?.mine) && (
         <Composer
           key={openId ?? 'new'} disabled={low || busy || chats.sending}
-          placeholder={!wallet ? 'Checking balance...' : low ? `Top up to ${MIN_TOKENS.toLocaleString('en')} available tokens to send` : busy ? 'Wait for the answer, or start a new chat' : openId ? 'What should be changed?' : 'For example: a small oak tree'}
+          placeholder={!wallet ? (walletError ? 'The balance is needed to send' : 'Checking balance...') : low ? `Top up to ${MIN_TOKENS.toLocaleString('en')} available tokens to send` : busy ? 'Wait for the answer, or start a new chat' : openId ? 'What should be changed?' : 'For example: a small oak tree'}
           onSend={async (prompt) => {
             const ok = await chats.send(prompt)
             if (ok) setComposing(false)
