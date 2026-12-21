@@ -9,11 +9,10 @@ import { Hint } from '@/components/hint'
 
 interface Props {
   map: MapSummary
-  className?: string
   onDeleted: () => void
 }
 
-export function DeleteProject({ map, className, onDeleted }: Props) {
+export function DeleteProject({ map, onDeleted }: Props) {
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -43,7 +42,7 @@ export function DeleteProject({ map, className, onDeleted }: Props) {
     >
       <Hint text="Delete">
         <DialogTrigger asChild>
-          <Button variant="ghost" size="icon" className={className} aria-label={`Delete ${map.name}`}>
+          <Button variant="ghost" size="icon" aria-label={`Delete ${map.name}`}>
             <Trash2Icon />
           </Button>
         </DialogTrigger>

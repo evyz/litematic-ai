@@ -102,6 +102,25 @@ func TestDeleteProjectPostgres(t *testing.T) {
 	}
 	waitFor(`"palette"`)
 
+	const rename = `{"name":" New  name "}`
+	call("stranger", "PATCH", path, rename, 404)
+	call("invited", "PATCH", path, rename, 404)
+	call("editor", "PATCH", path, rename, 403)
+	for _, name := range []string{"", "  ", strings.Repeat("я", 101)} {
+		call("owner", "PATCH", path, `{"name":"`+name+`"}`, 400)
+	}
+	call("owner", "PATCH", path, rename, 204)
+	waitFor(`"access"`)
+	for who, where := range map[string]string{"owner": path, "editor": path, "invited": "/invites"} {
+		if got := string(call(who, "GET", where, "", 200)); !strings.Contains(got, `"New  name"`) {
+			t.Fatalf("%s sees %s", who, got)
+		}
+	}
+	if got := string(call("owner", "GET", "/maps/"+other, "", 200)); !strings.Contains(got, `"castle"`) {
+		t.Fatalf("the other project: %s", got)
+	}
+	call("owner", "PATCH", path, `{"name":"castle"}`, 204)
+
 	call("stranger", "DELETE", path, "", 404)
 	call("invited", "DELETE", path, "", 404)
 	call("editor", "DELETE", path, "", 403)

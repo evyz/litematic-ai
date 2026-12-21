@@ -8,8 +8,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/evyz/litematic-ai/services/api/internal/keycloak"
+	"github.com/evyz/litematic-ai/services/api/internal/litematic"
 	"github.com/evyz/litematic-ai/services/api/internal/store"
 )
 
@@ -20,6 +22,7 @@ const (
 )
 
 func (s *server) memberRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("PATCH /api/maps/{id}", s.auth(s.renameMap))
 	mux.HandleFunc("DELETE /api/maps/{id}", s.auth(s.deleteMap))
 	mux.HandleFunc("GET /api/maps/{id}/members", s.auth(s.listMembers))
 	mux.HandleFunc("DELETE /api/maps/{id}/members/{user}", s.auth(s.removeMember))
@@ -115,6 +118,28 @@ func (s *server) answerInvite(accept bool) userHandler {
 		s.hub.accessChanged(mapID, user.ID)
 		writeJSON(w, http.StatusOK, map[string]string{"mapId": mapID})
 	}
+}
+
+func (s *server) renameMap(w http.ResponseWriter, r *http.Request, user store.User) {
+	var body struct{ Name string }
+	if !readJSON(w, r, &body) {
+		return
+	}
+	name := litematic.CleanText(body.Name)
+	if name == "" || utf8.RuneCountInString(name) > maxNameLength {
+		writeError(w, http.StatusBadRequest, "bad_request", "name must have from 1 to 100 characters")
+		return
+	}
+	mapID := r.PathValue("id")
+	users, err := s.store.RenameMap(r.Context(), user.ID, mapID, name)
+	if err != nil {
+		mapError(w, err)
+		return
+	}
+	for _, id := range users {
+		s.hub.accessChanged(mapID, id)
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *server) deleteMap(w http.ResponseWriter, r *http.Request, user store.User) {

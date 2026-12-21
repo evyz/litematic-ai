@@ -96,6 +96,10 @@ const mapPath = (id: string) => `/maps/${encodeURIComponent(id)}`
 export const getMap = (id: string, signal?: AbortSignal) => request<MapDetails>(mapPath(id), { signal })
 
 /** Only for the owner. */
+export const renameMap = (id: string, name: string) =>
+  request<void>(mapPath(id), { method: 'PATCH', body: JSON.stringify({ name }) })
+
+/** Only for the owner. */
 export const deleteMap = (id: string) => request<void>(mapPath(id), { method: 'DELETE' })
 
 export interface BlockCount {

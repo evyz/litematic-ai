@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { cn } from 'cn'
 import { ArrowLeftIcon, MousePointer2Icon, PanelRightIcon, RotateCwIcon, SparklesIcon, Trash2Icon, UngroupIcon } from 'lucide-react'
 import { Link, useParams } from 'react-router'
@@ -12,11 +12,13 @@ import { Toolbar } from '@/features/editor/toolbar'
 import { UndoDialog } from '@/features/editor/undo-dialog'
 import { useEditor } from '@/features/editor/use-editor'
 import { Avatars, usePeople } from '@/features/presence/avatars'
+import { RenameProject } from '@/features/rename-project'
 import { InvitesButton } from '@/features/sharing/invites-button'
 import { ShareDialog } from '@/features/sharing/share-dialog'
+import { useAccessChange } from '@/features/sharing/use-access'
 import { Crosshair, Info, panel } from '@/features/viewer-overlay'
 import { loadSettings, SettingsPopover, useViewerSettings } from '@/features/viewer-settings'
-import { endSession, getMap, getToken, type MapDetails } from '@/lib/api'
+import { endSession, getMap, getToken, listMaps, type MapDetails } from '@/lib/api'
 import { loadCamera, saveCamera } from '@/lib/saved-cameras'
 import { World } from '@/world/world'
 import { Hint } from '@/components/hint'
@@ -51,9 +53,11 @@ export default function ViewerPage() {
   )
 }
 
-function Viewer({ map, onError }: { map: MapDetails; onError: (message: string) => void }) {
+function Viewer({ map: loaded, onError }: { map: MapDetails; onError: (message: string) => void }) {
   const container = useRef<HTMLDivElement>(null)
   const [world, setWorld] = useState<World | null>(null)
+  const [name, refreshName] = useName(world, loaded)
+  const map = { ...loaded, name }
   const [locked, setLocked] = useState(false)
   const [settings, setSettings] = useViewerSettings(world)
   const [sidebar, setSidebar] = useState(() => innerWidth >= 768)
@@ -75,10 +79,10 @@ function Viewer({ map, onError }: { map: MapDetails; onError: (message: string) 
     try {
       world = new World({
         container: container.current!,
-        map,
-        source: { mapId: map.id, token: getToken() ?? '' },
+        map: loaded,
+        source: { mapId: loaded.id, token: getToken() ?? '' },
         settings: loadSettings(),
-        camera: loadCamera(map.id),
+        camera: loadCamera(loaded.id),
       })
     } catch (e) {
       console.error(e)
@@ -88,13 +92,13 @@ function Viewer({ map, onError }: { map: MapDetails; onError: (message: string) 
     world.subscribe('pointer_lock', setLocked)
     world.subscribe('error', (code, message) => (code === 'unauthorized' ? endSession() : onError(message)))
     // After a logout the world still reports its last position, which must not be saved.
-    world.subscribe('camera', (pose) => getToken() && saveCamera(map.id, pose))
+    world.subscribe('camera', (pose) => getToken() && saveCamera(loaded.id, pose))
     setWorld(world)
     return () => {
       world.dispose()
       setWorld(null)
     }
-  }, [map, onError])
+  }, [loaded, onError])
 
   return (
     <main className="relative h-dvh overflow-hidden select-none">
@@ -112,6 +116,7 @@ function Viewer({ map, onError }: { map: MapDetails; onError: (message: string) 
                 <h1 className="truncate text-sm font-medium">{map.name}</h1>
                 {map.origin && <Origin origin={map.origin} />}
               </div>
+              {map.mine && <RenameProject map={map} onRenamed={refreshName} />}
             </div>
             <Avatars world={world} people={people} attention={attention} />
             <Button
@@ -189,6 +194,18 @@ function Viewer({ map, onError }: { map: MapDetails; onError: (message: string) 
       )}
     </main>
   )
+}
+
+/** The owner may rename the project while it is open, in this tab or another one. */
+function useName(world: World | null, { id, name }: MapDetails) {
+  const [current, setCurrent] = useState(name)
+  const refresh = useCallback(() => {
+    listMaps().then((maps) => setCurrent((old) => maps.find((m) => m.id === id)?.name ?? old), () => {
+      // The old name is fine until the next change.
+    })
+  }, [id])
+  useAccessChange(world, refresh)
+  return [current, refresh] as const
 }
 
 /** Whose build it was before it was copied. */

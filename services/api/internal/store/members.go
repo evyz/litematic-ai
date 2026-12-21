@@ -89,6 +89,31 @@ func keepMap(tx *gorm.DB) *gorm.DB {
 	return tx.Clauses(clause.Locking{Strength: "KEY SHARE"})
 }
 
+// everyoneOf returns the owner, the editors and those who are invited.
+func everyoneOf(db *gorm.DB, mapID string) ([]int64, error) {
+	var users []int64
+	err := db.Raw(`select user_id from map_access where map_id = @map
+		union select user_id from map_invites where map_id = @map`, map[string]any{"map": mapID}).Scan(&users).Error
+	return users, err
+}
+
+// RenameMap returns everyone who sees the name.
+func (s *Store) RenameMap(ctx context.Context, userID int64, mapID, name string) ([]int64, error) {
+	var users []int64
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		m, err := findOwnMap(keepMap(tx), userID, mapID)
+		if err != nil {
+			return err
+		}
+		if err := tx.Model(&m).Update("name", name).Error; err != nil {
+			return err
+		}
+		users, err = everyoneOf(tx, mapID)
+		return err
+	})
+	return users, err
+}
+
 // DeletedMap tells who has lost a project and which of its AI requests are not finished.
 type DeletedMap struct {
 	Users []int64
@@ -103,8 +128,7 @@ func (s *Store) DeleteMap(ctx context.Context, userID int64, mapID string) (Dele
 		if err != nil {
 			return err
 		}
-		err = tx.Raw(`select user_id from map_access where map_id = @map
-			union select user_id from map_invites where map_id = @map`, map[string]any{"map": mapID}).Scan(&deleted.Users).Error
+		deleted.Users, err = everyoneOf(tx, mapID)
 		if err != nil {
 			return err
 		}

@@ -8,6 +8,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/ca
 import { Skeleton } from '@/components/ui/skeleton'
 import { AccountBar } from '@/features/wallet/profile'
 import { DeleteProject } from '@/features/delete-project'
+import { RenameProject } from '@/features/rename-project'
 import { NewProjectDialog } from '@/features/new-project-dialog'
 import { InvitesButton } from '@/features/sharing/invites-button'
 import { useAccessChange } from '@/features/sharing/use-access'
@@ -63,7 +64,7 @@ export function ProjectsPage() {
               <Card className="transition-colors hover:bg-accent">
                 <CardHeader>
                   <Hint text={map.name} side="bottom">
-                    <CardTitle className={cn('truncate', map.mine && 'pr-8')}>{map.name}</CardTitle>
+                    <CardTitle className={cn('truncate', map.mine && 'pr-16')}>{map.name}</CardTitle>
                   </Hint>
                   <CardDescription className="truncate">
                     {!map.mine && `by ${map.owner} · `}{dateFormat.format(new Date(map.createdAt))}
@@ -71,7 +72,12 @@ export function ProjectsPage() {
                 </CardHeader>
               </Card>
             </Link>
-            {map.mine && <DeleteProject map={map} className="absolute top-2 right-2 text-muted-foreground" onDeleted={refresh} />}
+            {map.mine && (
+              <div className="absolute top-2 right-2 flex text-muted-foreground">
+                <RenameProject map={map} onRenamed={refresh} />
+                <DeleteProject map={map} onDeleted={refresh} />
+              </div>
+            )}
           </li>
         ))}
       </ul>
