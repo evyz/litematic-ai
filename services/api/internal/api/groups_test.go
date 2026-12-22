@@ -8,6 +8,7 @@ import (
 	"maps"
 	"math/rand/v2"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -453,6 +454,30 @@ func TestGroupsPostgres(t *testing.T) {
 	group := path + "/groups/" + at.GroupID
 	var blocks struct{ Blocks []int }
 	call("editor", "POST", path+"/edits", `{"type":"fill","from":[0,0,0],"to":[0,0,0],"block":"air"}`, 200, nil)
+	// A ground block far from the build: the size of an export tells where the build is.
+	call("editor", "POST", path+"/edits", `{"type":"fill","from":[20,0,0],"to":[20,0,0],"block":"stone"}`, 200, nil)
+	house, err := os.ReadFile("../../../../mocks/Ivys_Starter_House-from-abfielder.litematic")
+	must(err)
+	_, err = db.Exec("insert into map_versions (map_id, number, kind, file, created_at) values ($1, 1, 'import', $2, now())", project, house)
+	must(err)
+	exported := func(where string, width, length, blocks int) {
+		t.Helper()
+		var v store.Version
+		call("owner", "POST", path+"/versions", "", 201, &v)
+		r := httptest.NewRequest("GET", fmt.Sprintf("/api%s/versions/%d/file", path, v.Number), nil)
+		r.Header.Set("Authorization", "Bearer "+tokens["owner"])
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, r)
+		file, err := litematic.Decode(res.Body.Bytes())
+		must(err)
+		w, err := world.Build(file)
+		must(err)
+		if x, _, z, n := w.Size(); x != width || z != length || n != blocks {
+			t.Fatalf("export %s: %d x %d, %d blocks, want %d x %d, %d", where, x, z, n, width, length, blocks)
+		}
+	}
+	// The cube is 3 x 3 x 3 without one block, the stone is at x 20.
+	exported("after placing", 21, 3, 27)
 	call("editor", "GET", group+"/blocks?rotation=1", "", 200, &blocks)
 	if len(blocks.Blocks) != 26*4 {
 		t.Fatalf("%d blocks", len(blocks.Blocks)/4)
@@ -473,6 +498,7 @@ func TestGroupsPostgres(t *testing.T) {
 	// Both hold the build, the first one to drop it wins.
 	call("owner", "POST", group+"/move", fmt.Sprintf(`{"placement":%q,"at":[2000000000,0,0]}`, at.Placement), 422, nil)
 	call("editor", "POST", group+"/move", placed, 200, nil)
+	exported("after moving", 23, 3, 27)
 	for _, action := range []string{"move", "ungroup", "remove"} {
 		call("owner", "POST", group+"/"+action, placed, 409, nil)
 	}
@@ -489,6 +515,7 @@ func TestGroupsPostgres(t *testing.T) {
 		t.Fatalf("history: %+v", op)
 	}
 	call("editor", "POST", path+"/edits/goto", fmt.Sprintf(`{"number":%d,"revision":%d}`, h.Current-1, h.Revision), 200, nil)
+	exported("after the undo", 21, 3, 27)
 	call("editor", "POST", group+"/move", fmt.Sprintf(`{"placement":%q,"at":[0,0,60]}`, at.Placement), 200, nil)
 	call("owner", "POST", group+"/remove", fmt.Sprintf(`{"placement":%q}`, moved.Placement), 409, nil)
 
@@ -498,6 +525,8 @@ func TestGroupsPostgres(t *testing.T) {
 	if len(groups) != 0 {
 		t.Fatalf("after ungrouping: %+v", groups)
 	}
+	// Moved to z 60, then ungrouped: the blocks stay where they are.
+	exported("after ungrouping", 21, 63, 27)
 	call("owner", "POST", group+"/move", placed, 404, nil)
 	call("owner", "DELETE", path, "", 204, nil)
 	var rows int

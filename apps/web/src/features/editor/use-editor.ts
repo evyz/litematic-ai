@@ -128,6 +128,8 @@ export function useEditor(world: World | null, mapId: string) {
 
   const goTo = (number: number) => {
     if (!history) return
+    // The held build may be somewhere else after the jump, or gone.
+    if (placing?.kind === 'group') stopPlacing()
     const { revision } = history
     const text = warnAboutOthers(history, number)
     if (text) {
