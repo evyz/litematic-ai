@@ -2,6 +2,7 @@
 
 import json
 import logging
+import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -9,6 +10,7 @@ from pathlib import Path
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
 
+from . import library
 from .blocks import build
 from .llm import MAX_TOKENS, Model
 
@@ -24,6 +26,26 @@ PART_TYPES = [part["$ref"].rsplit("/", 1)[1] for part in SCHEMA["properties"]["p
 
 # What the model sees. $schema, title and description are for people.
 MODEL_SCHEMA = {key: SCHEMA[key] for key in ("type", "properties", "required", "additionalProperties", "$defs")}
+TEMPLATE = {"$ref": "#/$defs/template"}
+
+
+def model_schema(found: list[dict]) -> dict:
+    """Without saved builds that fit, the model gets no template part: it would guess names."""
+    if found:
+        return MODEL_SCHEMA
+    parts = MODEL_SCHEMA["properties"]["parts"]
+    items = {"anyOf": [ref for ref in parts["items"]["anyOf"] if ref != TEMPLATE]}
+    defs = {key: value for key, value in MODEL_SCHEMA["$defs"].items() if key != "template"}
+    return MODEL_SCHEMA | {"properties": MODEL_SCHEMA["properties"] | {"parts": parts | {"items": items}}, "$defs": defs}
+
+
+def find_saved(prompt: str, previous: dict | None) -> list[dict]:
+    """Saved builds for the request. A change like "make it higher" is found by the previous request."""
+    try:
+        return library.find(f"{prompt} {previous['prompt'] if previous else ''}")
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        log.warning("the library is not available: %s", error)
+        return []
 
 SYSTEM = f"""You design Minecraft builds. Answer with one JSON build plan, nothing else.
 
@@ -70,12 +92,15 @@ def compact(plan: dict) -> str:
     return json.dumps(plan, separators=(",", ":"), ensure_ascii=False)
 
 
-def build_messages(prompt: str, previous: dict | None) -> list[dict]:
-    messages = [{"role": "system", "content": SYSTEM}]
-    for example in EXAMPLES:
+def build_messages(prompt: str, previous: dict | None, found: list[dict] = ()) -> list[dict]:
+    messages = [{"role": "system", "content": SYSTEM + library.prompt_section(found)}]
+    examples = [(e["prompt"], e["plan"]) for e in EXAMPLES]
+    if found:
+        examples.append(library.example(found[0]))
+    for request, plan in examples:
         messages += [
-            {"role": "user", "content": example["prompt"]},
-            {"role": "assistant", "content": compact(example["plan"])},
+            {"role": "user", "content": request},
+            {"role": "assistant", "content": compact(plan)},
         ]
     if previous:
         messages += [
@@ -111,7 +136,9 @@ def find_problem(text: str) -> tuple[dict | None, str]:
 
 async def generate(model: Model, prompt: str, previous: dict | None,
                    budget: int | None = None, result: Result | None = None) -> Result:
-    messages = build_messages(prompt, previous)
+    found = find_saved(prompt, previous)
+    schema = model_schema(found)
+    messages = build_messages(prompt, previous, found)
     result = result or Result()
     # A plan with floating parts is still better than no build at all.
     usable = None
@@ -133,7 +160,7 @@ async def generate(model: Model, prompt: str, previous: dict | None,
                 result.error = "Not enough tokens"
                 break
         started = time.monotonic()
-        answer = await model.complete(messages, MODEL_SCHEMA, max_tokens=limit)
+        answer = await model.complete(messages, schema, max_tokens=limit)
         result.attempts = attempt
         # Missing usage must not let retries reuse the entire reservation.
         entry = {
@@ -160,7 +187,7 @@ async def generate(model: Model, prompt: str, previous: dict | None,
         entry |= {"problem": problem, "answer": answer.text[:LOG_ANSWER]}
         log.warning("attempt %d failed: %s", attempt, problem)
         # Only the last mistake is kept: the context of local models is small.
-        messages = build_messages(prompt, previous)
+        messages = build_messages(prompt, previous, found)
         messages[-1]["content"] += f"\n\nYour last answer was rejected: {problem}"
     else:
         result.error = "The model could not make a correct plan. Try to describe the build in another way."

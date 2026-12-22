@@ -70,6 +70,17 @@ type Part struct {
 	Length int    `json:"length"`
 	Deck   string `json:"deck"`
 	Rail   string `json:"rail"`
+
+	// Template: a saved build from the library
+	Name      string `json:"name"`
+	Repeat    int    `json:"repeat"`
+	Materials []Swap `json:"materials"`
+}
+
+// Swap replaces one block of a saved build with another.
+type Swap struct {
+	From string `json:"from"`
+	To   string `json:"to"`
 }
 
 // Blueprint is a finished build. Its smallest corner is at 0, 0, 0.
@@ -100,7 +111,7 @@ func (p Part) layer() int {
 	switch p.Type {
 	case "ground":
 		return 0
-	case "house", "tree", "fountain", "tower", "bridge":
+	case "house", "tree", "fountain", "tower", "bridge", "template":
 		return 2
 	default:
 		return 1
@@ -168,6 +179,8 @@ func (b *builder) draw(p Part) error {
 		return b.tower(p)
 	case "bridge":
 		return b.bridge(p)
+	case "template":
+		return b.template(p)
 	}
 	block, err := litematic.ParseBlock(p.Block)
 	if err != nil {

@@ -9,7 +9,10 @@
     {"id": "round-tower", "kind": "tower", "prompt": "a round stone tower with a pointed roof", "height": [10, 64], "uses": ["stone"]},
     {"id": "eiffel", "kind": "landmark", "prompt": "сгенерируй эйфелеву башню", "height": [25, 64], "wide_base": true},
     {"id": "bridge", "kind": "bridge", "prompt": "a stone bridge over a small river", "height": [2, 25], "uses": ["stone|brick|andesite"]},
-    {"id": "fountain", "kind": "fountain", "prompt": "красивый фонтан для площади", "height": [2, 25]}
+    {"id": "fountain", "kind": "fountain", "prompt": "красивый фонтан для площади", "height": [2, 25]},
+    {"id": "watchtower", "kind": "saved", "prompt": "a wooden watchtower", "height": [8, 40], "uses": ["_log|_planks"]},
+    {"id": "castle-wall", "kind": "saved", "prompt": "a long sandstone castle wall with a gate", "height": [5, 30], "length": [20, 64], "uses": ["sandstone"]},
+    {"id": "wall-ru", "kind": "saved", "prompt": "крепостная стена", "height": [5, 30]}
   ],
   "control": [
     {"id": "c-oak", "kind": "tree", "prompt": "старый раскидистый дуб", "height": [8, 45], "uses": ["oak_leaves", "oak_log"]},

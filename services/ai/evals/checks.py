@@ -224,4 +224,6 @@ def fountain(build: Build) -> dict[str, bool]:
 KINDS = {
     "tree": tree, "house": house, "tower": tower, "bridge": bridge, "fountain": fountain,
     "landmark": landmark, "scene": free, "free": free,
+    # A saved build from the library: it was checked when it was added.
+    "saved": free,
 }

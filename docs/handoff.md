@@ -88,6 +88,14 @@ Pixel Perfection CE (github.com/Athemis/PixelPerfectionCE, коммит `28e38ca
 взятую постройку при отмене и повторе: после прыжка по истории она может быть в другом месте. LOD, лайки и
 модерация вычеркнуты владельцем.
 
+**Библиотека построек для AI (RAG и шаблоны).** Механизм готов, настоящих построек владельца пока нет.
+`services/api/internal/library`: постройки встроены в Go, часть плана `template` (`internal/plan/template.go`),
+`plan-blocks library` печатает список для сервиса. `services/ai/app/library.py` ищет постройки по словам
+запроса, до трёх идут в промпт с примером. В библиотеке две пробные постройки, собранные кодом
+(`samples_test.go`, `-update` пересобирает файлы): `watchtower` и `castle-wall`. В evals новый вид `saved`
+(три случая в dev). Устройство в architecture.md, раздел «Генерация», как добавить постройку в
+`library/builds/README.md` и docs/builds.md. Правила в Go (крыши, окна по образцу построек) ждут построек.
+
 Дальше по [todo.md](todo.md): улучшение AI (нужны постройки
 владельца, см. [builds.md](builds.md)), мелочи, README и видео, посты.
 

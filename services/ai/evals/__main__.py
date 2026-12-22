@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from app.blocks import build
+from app import library
 from app.generate import MODEL_SCHEMA, build_messages, generate
 from app.llm import Model, ModelError, ModelUnavailable
 
@@ -53,7 +54,7 @@ async def main() -> None:
         "started": started.isoformat(timespec="seconds"),
         "model": model.name,
         # Shows whether two reports used the same prompt and plan format.
-        "prompt": hashlib.sha256(json.dumps([build_messages("", None), MODEL_SCHEMA]).encode()).hexdigest()[:8],
+        "prompt": hashlib.sha256(json.dumps([build_messages("", None), MODEL_SCHEMA, library.entries()]).encode()).hexdigest()[:8],
         "items": [],
     }
     name = started.strftime("%Y-%m-%d-%H%M%S")

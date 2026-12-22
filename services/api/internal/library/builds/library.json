@@ -1,0 +1,20 @@
+[
+  {
+    "name": "watchtower",
+    "file": "watchtower.litematic",
+    "description": "A wooden watchtower on a cobblestone base with a door, an open platform on four posts and a gable roof.",
+    "tags": ["watchtower", "lookout", "guard", "outpost", "сторожевая", "вышка", "дозорная"],
+    "materials": ["cobblestone", "spruce_log", "spruce_planks", "spruce_stairs"],
+    "repeat": {"axis": "y", "from": 3, "to": 6, "max": 5},
+    "sample": true
+  },
+  {
+    "name": "castle-wall",
+    "file": "castle-wall.litematic",
+    "description": "A stone castle wall with battlements on both sides and a gate.",
+    "tags": ["castle", "wall", "fortress", "battlements", "rampart", "gate", "fort", "замок", "стена", "крепость", "крепостная", "ворота"],
+    "materials": ["stone_bricks", "mossy_stone_bricks"],
+    "repeat": {"axis": "x", "from": 2, "to": 5, "max": 8},
+    "sample": true
+  }
+]

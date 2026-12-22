@@ -31,6 +31,9 @@
             "$ref": "#/$defs/bridge"
           },
           {
+            "$ref": "#/$defs/template"
+          },
+          {
             "$ref": "#/$defs/ground"
           },
           {
@@ -887,6 +890,64 @@
         "block",
         "deck",
         "rail"
+      ],
+      "additionalProperties": false
+    },
+    "template": {
+      "type": "object",
+      "description": "A saved build from the library, see services/api/internal/library. at is its corner with the smallest x and z, facing is the side of its door, south by default. repeat adds copies of its repeated slice to make it longer or higher. materials replace its blocks.",
+      "properties": {
+        "type": {
+          "const": "template"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]{1,40}$"
+        },
+        "at": {
+          "$ref": "#/$defs/point"
+        },
+        "facing": {
+          "$ref": "#/$defs/facing"
+        },
+        "repeat": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20
+        },
+        "materials": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]+$"
+              },
+              "to": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/material"
+                  },
+                  {
+                    "$ref": "#/$defs/stairs"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "type",
+        "name",
+        "at"
       ],
       "additionalProperties": false
     }
