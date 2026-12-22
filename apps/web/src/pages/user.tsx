@@ -3,6 +3,7 @@ import { ArrowLeftIcon, LockIcon } from 'lucide-react'
 import { Link, useParams } from 'react-router'
 import { ApiError, getProfile, timeZone, type DaySpending, type PublicProfile } from '@/lib/api'
 import { Publications } from '@/features/community/publications'
+import { PublishedPacks } from '@/features/packs/published-packs'
 import { SpendingCalendar } from '@/features/wallet/spending-calendar'
 
 // The same array every time, the calendar reloads when it changes.
@@ -56,6 +57,12 @@ export function UserPage() {
         <section className="space-y-4">
           <h2 className="text-lg font-semibold">Published builds</h2>
           <Publications author={profile.name} empty={`${profile.name} has not published anything yet.`} />
+        </section>
+      )}
+      {profile && (
+        <section className="space-y-4">
+          <h2 className="text-lg font-semibold">Texture packs</h2>
+          <PublishedPacks author={profile.name} empty={`${profile.name} has not published texture packs yet.`} />
         </section>
       )}
     </main>

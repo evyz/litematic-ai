@@ -66,7 +66,8 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
   if (response.ok) return response
   const body: unknown = await response.json().catch(() => null)
   if (response.status === 401 && token) endSession()
-  const message = (body as { message?: string } | null)?.message
+  // nginx answers a too large upload by itself, without JSON.
+  const message = (body as { message?: string } | null)?.message ?? (response.status === 413 ? 'The file is too large' : undefined)
   throw new ApiError(response.status, message ?? `Server error ${response.status}`)
 }
 
@@ -354,9 +355,63 @@ export const getSpending = (zone: string, signal: AbortSignal) =>
 export interface Settings {
   /** Others see the spent tokens on the profile. */
   showSpending: boolean
+  /** The chosen texture pack, null for the bundled textures. */
+  texturePack: string | null
 }
 
 export const getSettings = () => request<Settings>('/settings')
+
+export interface TexturePackSummary {
+  id: string
+  name: string
+  description: string
+  /** Width of most textures: 16 for the game, 32 for a 32x pack. */
+  resolution: number
+  count: number
+  /** Bytes of the textures. */
+  size: number
+  hasIcon: boolean
+  createdAt: string
+  author: string
+  mine: boolean
+  /** Null while only the author sees the pack. */
+  publishedAt: string | null
+}
+
+export interface TexturePackDetails extends TexturePackSummary {
+  /** Full names like minecraft:stone. */
+  textures: string[]
+}
+
+export const listTexturePacks = () => request<TexturePackSummary[]>('/packs')
+export const getTexturePack = (id: string) => request<TexturePackDetails>(`/packs/${encodeURIComponent(id)}`)
+export const deleteTexturePack = (id: string) => request<void>(`/packs/${encodeURIComponent(id)}`, { method: 'DELETE' })
+export const chooseTexturePack = (id: string | null) =>
+  request<void>('/settings/texture-pack', { method: 'PUT', body: JSON.stringify({ id }) })
+/** Published packs of everyone or of one author. next is the cursor of the next page, 0 at the end. */
+export function listPublishedPacks(author: string | undefined, before: number | undefined, signal?: AbortSignal) {
+  const query = new URLSearchParams()
+  if (author) query.set('author', author)
+  if (before) query.set('before', String(before))
+  return request<{ packs: TexturePackSummary[]; next: number }>(`/community/packs?${query}`, { signal })
+}
+/** rights: the author confirms they may share the pictures. */
+export const publishTexturePack = (id: string, rights: boolean) =>
+  request<TexturePackSummary>(`/packs/${encodeURIComponent(id)}/publish`, { method: 'POST', body: JSON.stringify({ rights }) })
+export const unpublishTexturePack = (id: string) =>
+  request<void>(`/packs/${encodeURIComponent(id)}/publish`, { method: 'DELETE' })
+export const texturePackIcon = (id: string) => `/api/packs/${encodeURIComponent(id)}/icon`
+export const textureUrl = (id: string, name: string) => {
+  const [namespace, texture] = name.split(':')
+  return `/api/packs/${encodeURIComponent(id)}/textures/${namespace}/${texture}.png`
+}
+
+/** A resource pack .zip or the .jar of the game. */
+export function uploadTexturePack(file: File) {
+  const body = new FormData()
+  body.append('file', file)
+  return request<TexturePackSummary>('/packs', { method: 'POST', body })
+}
 export const saveSettings = (settings: Settings) =>
   request<Settings>('/settings', { method: 'PUT', body: JSON.stringify(settings) })
 

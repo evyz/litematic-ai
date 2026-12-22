@@ -27,6 +27,17 @@ func (s *server) profileRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, settings)
 	}))
+	mux.HandleFunc("PUT /api/settings/texture-pack", s.auth(func(w http.ResponseWriter, r *http.Request, u store.User) {
+		var body struct{ ID *string }
+		if !readJSON(w, r, &body) {
+			return
+		}
+		if err := s.store.ChooseTexturePack(r.Context(), u.ID, body.ID); err != nil {
+			mapError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
 	// Any logged in user may open the profile of another one by name.
 	mux.HandleFunc("GET /api/users/{name}", s.auth(func(w http.ResponseWriter, r *http.Request, _ store.User) {
 		zone, ok := timeZone(w, r)

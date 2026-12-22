@@ -77,11 +77,12 @@ function PublicSettings({ name }: { name: string }) {
   }, [])
 
   const change = async (showSpending: boolean) => {
+    if (!settings) return
     const old = settings
-    setSettings({ showSpending })
+    setSettings({ ...settings, showSpending })
     setError('')
     try {
-      setSettings(await saveSettings({ showSpending }))
+      setSettings(await saveSettings({ ...settings, showSpending }))
     } catch (e) {
       setSettings(old)
       setError((e as Error).message)

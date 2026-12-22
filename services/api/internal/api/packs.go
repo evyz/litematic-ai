@@ -43,6 +43,9 @@ func (s *server) packRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/packs", s.auth(s.listPacks))
 	mux.HandleFunc("GET /api/packs/{id}", s.auth(s.getPack))
 	mux.HandleFunc("DELETE /api/packs/{id}", s.auth(s.deletePack))
+	mux.HandleFunc("GET /api/community/packs", s.auth(s.listPublishedPacks))
+	mux.HandleFunc("POST /api/packs/{id}/publish", s.auth(s.publishPack))
+	mux.HandleFunc("DELETE /api/packs/{id}/publish", s.auth(s.unpublishPack))
 	// Without a login: the browser loads them as pictures, and the id is a random UUID.
 	mux.HandleFunc("GET /api/packs/{id}/icon", s.packIcon)
 	mux.HandleFunc("GET /api/packs/{id}/textures/{namespace}/{file}", s.packTexture)
@@ -182,6 +185,51 @@ func (s *server) listPacks(w http.ResponseWriter, r *http.Request, user store.Us
 		return
 	}
 	writeJSON(w, http.StatusOK, packs)
+}
+
+// listPublishedPacks takes ?author= and ?before=, the cursor from the previous page.
+func (s *server) listPublishedPacks(w http.ResponseWriter, r *http.Request, user store.User) {
+	var before int64
+	if cursor := r.URL.Query().Get("before"); cursor != "" {
+		n, err := strconv.ParseInt(cursor, 10, 64)
+		if err != nil || n <= 0 {
+			writeError(w, http.StatusBadRequest, "invalid_cursor", "Invalid cursor")
+			return
+		}
+		before = n
+	}
+	list, next, err := s.store.PublishedPacks(r.Context(), user.ID, r.URL.Query().Get("author"), before)
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"packs": list, "next": next})
+}
+
+// publishPack needs {"rights": true}: the author says they may share the pictures.
+func (s *server) publishPack(w http.ResponseWriter, r *http.Request, user store.User) {
+	var body struct{ Rights bool }
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if !body.Rights {
+		writeError(w, http.StatusUnprocessableEntity, "no_rights", "confirm that you may share these textures")
+		return
+	}
+	p, err := s.store.PublishPack(r.Context(), user.ID, r.PathValue("id"))
+	if err != nil {
+		mapError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (s *server) unpublishPack(w http.ResponseWriter, r *http.Request, user store.User) {
+	if err := s.store.UnpublishPack(r.Context(), user.ID, r.PathValue("id")); err != nil {
+		mapError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *server) getPack(w http.ResponseWriter, r *http.Request, user store.User) {

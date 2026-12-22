@@ -14,7 +14,7 @@ describe('texture packs', () => {
   it('tell open maps about a new pack only once', () => {
     const changes: (string | undefined)[] = []
     const stop = onTexturePackChange(() => changes.push(texturePack()?.id))
-    const pack = { id: 'a', names: new Set<string>(), url: (name: string) => name }
+    const pack = { id: 'a', name: 'A', names: new Set<string>(), url: (name: string) => name }
     setTexturePack(pack)
     setTexturePack({ ...pack })
     setTexturePack(null)

@@ -8,6 +8,7 @@ import { ProjectsPage } from './pages/projects'
 import { ProfilePage } from './features/wallet/profile'
 import { UserPage } from './pages/user'
 import { TooltipProvider } from './components/ui/tooltip'
+import { useChosenTexturePack } from './features/packs/texture-pack'
 import './index.css'
 
 // Three.js is needed only in these two.
@@ -19,6 +20,11 @@ function App() {
   useEffect(() => onLogout(() => setLoggedIn(false)), [])
 
   if (!loggedIn) return <LoginPage onLogin={() => setLoggedIn(true)} />
+  return <LoggedIn />
+}
+
+function LoggedIn() {
+  useChosenTexturePack()
   return (
     <Routes>
       <Route path="/profile" element={<ProfilePage />} />

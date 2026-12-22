@@ -5,6 +5,7 @@ import { drawPlaceholder } from './placeholder'
 /** A texture pack chosen by the user. Its textures go first, the rest come from the bundled pack. */
 export interface TexturePack {
   id: string
+  name: string
   /** Full names, like minecraft:stone, so missing textures cost no requests. */
   names: ReadonlySet<string>
   url: (name: string) => string

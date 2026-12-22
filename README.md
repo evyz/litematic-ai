@@ -39,7 +39,10 @@ docker compose up -d --build --wait
 `make down` stops everything and keeps the data, `make test` runs the tests, `make web` starts
 the client with hot reload on http://localhost:5173.
 
-Blocks use generated textures until a texture pack is added, see [apps/web/assets](apps/web/assets/README.md).
+Blocks use generated textures. In the viewer settings, **Texture pack** uploads a Minecraft resource pack (`.zip`) or
+the game itself (the `.jar` from `versions/<version>/` of the game folder) and chooses it. A pack can be published
+to the **Textures** tab of the community, where others use it. Missing textures come from
+[apps/web/assets](apps/web/assets/README.md), then from the generated ones.
 
 ## Performance
 
@@ -183,10 +186,14 @@ anything to fix one of its requests, or the number stops meaning anything.
 | PUT | `/api/generations/{id}/rating` | rate a finished build of your chat: `{"rating": 1}`, `-1`, or `0` to take it back |
 | POST | `/api/packs` | upload a texture pack: a resource pack `.zip` or the game `.jar`, up to 100 MB, in the `file` field |
 | GET | `/api/packs` | your texture packs |
-| GET | `/api/packs/{id}` | your texture pack with the names of its textures |
+| GET | `/api/packs/{id}` | your or a published texture pack with the names of its textures |
 | DELETE | `/api/packs/{id}` | delete your texture pack |
 | GET | `/api/packs/{id}/textures/{namespace}/{name}.png` | one texture, without a login, cached forever |
 | GET | `/api/packs/{id}/icon` | `pack.png` of the pack |
+| POST | `/api/packs/{id}/publish` | put your pack in the community, needs `{"rights": true}` |
+| DELETE | `/api/packs/{id}/publish` | take it back, those who used it get the built-in textures |
+| GET | `/api/community/packs` | published packs, `?author=` and `?before=` the `next` of the previous page |
+| PUT | `/api/settings/texture-pack` | choose your own or a published texture pack for all devices: `{"id": "..."}`, or `null` for the built-in textures |
 | GET, PUT | `/api/queue` | your requests in the queue, change their order with `{"ids"}` |
 | POST | `/api/maps/{id}/place` | put a build on the map: `{"generation", "at", "rotation"}`. It becomes a group |
 | GET | `/api/maps/{id}/groups` | placed builds that can be moved |

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { SettingsIcon } from 'lucide-react'
+import { ChevronRightIcon, SettingsIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -7,6 +7,8 @@ import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { MAX_RADIUS } from '@/world/chunks'
 import type { World, WorldSettings } from '@/world/world'
+import { useCurrentTexturePack } from './packs/texture-pack'
+import { TexturePacksDialog } from './packs/texture-packs-dialog'
 
 export interface ViewerSettings extends WorldSettings {
   debug: boolean
@@ -83,6 +85,7 @@ interface Props {
 }
 
 export function SettingsPopover({ settings, whole = false, onChange }: Props) {
+  const pack = useCurrentTexturePack()
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -109,6 +112,15 @@ export function SettingsPopover({ settings, whole = false, onChange }: Props) {
             <Switch id={key} checked={settings[key]} onCheckedChange={(on) => onChange({ ...settings, [key]: on })} />
           </div>
         ))}
+        <div className="flex items-center justify-between gap-3">
+          <Label>Texture pack</Label>
+          <TexturePacksDialog>
+            <Button variant="ghost" size="sm" className="min-w-0 -mr-2">
+              <span className="truncate">{pack?.name ?? 'Built-in'}</span>
+              <ChevronRightIcon />
+            </Button>
+          </TexturePacksDialog>
+        </div>
         <Button variant="outline" size="sm" onClick={() => onChange(DEFAULTS)}>Reset to defaults</Button>
       </PopoverContent>
     </Popover>
