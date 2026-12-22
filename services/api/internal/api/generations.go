@@ -1,7 +1,9 @@
 package api
 
 import (
+	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"unicode/utf8"
@@ -66,6 +68,29 @@ func (s *server) getChat(w http.ResponseWriter, r *http.Request, user store.User
 		store.Chat
 		Generations []store.Generation `json:"generations"`
 	}{chat, generations})
+}
+
+func (s *server) deleteChat(w http.ResponseWriter, r *http.Request, user store.User) {
+	active, err := s.store.DeleteChat(r.Context(), user.ID, r.PathValue("id"))
+	if err != nil {
+		mapError(w, err)
+		return
+	}
+	// The reserved tokens go back. A request that has just finished is already paid and stays so.
+	ctx := context.WithoutCancel(r.Context())
+	for _, id := range active {
+		wasRunning, err := s.store.Cancel(ctx, user.ID, id)
+		if err != nil {
+			slog.Error("cancel a request of a deleted chat", "id", id, "err", err)
+			continue
+		}
+		if wasRunning {
+			s.queue.StopWorker(id)
+		}
+	}
+	// Others see the list of chats change, as when a chat is started.
+	s.queue.Changed()
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *server) continueChat(w http.ResponseWriter, r *http.Request, user store.User) {

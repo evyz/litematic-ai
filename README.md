@@ -1,5 +1,7 @@
 # litematic-ai
 
+[![Tests](https://github.com/evyz/litematic-ai/actions/workflows/test.yml/badge.svg)](https://github.com/evyz/litematic-ai/actions/workflows/test.yml)
+
 A web editor for Minecraft builds (`.litematic`) with AI generation.
 
 Work in progress: v0.6, the first version with AI. See the [plan](docs/plan.md) and the
@@ -116,6 +118,8 @@ For **Not enough tokens**, top up and select **Try again** in the chat.
 temporary Postgres and Redis for them and removes both at the end. Your data is not touched. To run only some of them:
 `bash scripts/test-api.sh ./internal/api -run Wallet -v`. Plain `go test ./...` skips them.
 
+GitHub runs the same checks on every push to `main` and on pull requests, see `.github/workflows/test.yml`.
+
 ### Evals
 
 `make evals` sends every request from [cases.json](services/ai/evals/cases.json) to the model twice, checks the
@@ -159,6 +163,7 @@ anything to fix one of its requests, or the number stops meaning anything.
 | POST | `/api/maps/{id}/versions` | export the current state as a new version |
 | GET | `/api/maps/{id}/versions/{number}/file` | download a version |
 | GET, POST | `/api/maps/{id}/chats` | list chats of everyone in the project, start one with `{"prompt"}` |
+| DELETE | `/api/chats/{id}` | only for its author: hides the chat, cancels its unfinished requests, paid ones stay in the wallet |
 | GET | `/api/chats/{id}` | a chat with its requests and answers |
 | POST | `/api/chats/{id}/generations` | the next `{"prompt"}` in a chat, only for its author |
 | GET | `/api/generations/{id}/blocks` | blocks of a finished build, `?rotation=` is 0 to 3 |

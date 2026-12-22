@@ -274,6 +274,8 @@ export interface Queue {
 export const listChats = (mapId: string) => request<Chat[]>(`${mapPath(mapId)}/chats`)
 export const createChat = (mapId: string, prompt: string) => post<Chat>(`${mapPath(mapId)}/chats`, { prompt })
 export const getChat = (id: string) => request<ChatDetails>(`/chats/${id}`)
+/** Only for the author. Paid requests stay in the wallet history. */
+export const deleteChat = (id: string) => request<void>(`/chats/${id}`, { method: 'DELETE' })
 export const continueChat = (id: string, prompt: string) => post<void>(`/chats/${id}/generations`, { prompt })
 export const cancelGeneration = (id: string) => post<void>(`/generations/${id}/cancel`)
 export const getQueue = () => request<Queue>('/queue')

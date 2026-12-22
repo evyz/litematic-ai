@@ -8,6 +8,7 @@ import { Textarea } from '@/components/ui/textarea'
 import type { Generation, Job } from '@/lib/api'
 import { WalletMenu } from '../wallet/wallet'
 import { BuildPreviewDialog } from './build-preview-dialog'
+import { DeleteChat } from './delete-chat'
 import type { Chats } from './use-chats'
 import { Hint } from '@/components/hint'
 
@@ -42,6 +43,7 @@ export function ChatPanel({ chats, mapId, onPlace }: Props) {
         <h2 className="mr-auto min-w-0 truncate text-sm font-medium">
           {openId ? (open?.title ?? 'Loading…') : composing ? 'New chat' : 'AI chats'}
         </h2>
+        {open?.mine && openId === open.id && <DeleteChat chat={open} onDelete={() => chats.remove(open.id)} />}
         <WalletMenu {...chats.wallet} />
         {!composing && (
           <Button
@@ -228,10 +230,8 @@ function Answer({ generation: g, job, online, onCancel, onPlace, onRetry }: Answ
       const seconds = (Date.parse(g.finishedAt!) - Date.parse(g.startedAt!)) / 1000
       return (
         <div className="grid min-w-0 grid-cols-1 justify-items-start gap-1.5">
-          <div className="flex items-center gap-1.5">
-            <Button size="sm" onClick={onPlace}><BoxIcon /> Place on the map</Button>
-            <BuildPreviewDialog id={g.id} />
-          </div>
+          <BuildPreviewDialog id={g.id} />
+          <Button size="sm" onClick={onPlace}><BoxIcon /> Place on the map</Button>
           <Hint text={`${g.model}, ${g.attempts} attempts`} side="bottom">
             <p className="w-fit text-xs text-muted-foreground tabular-nums">
               {seconds.toFixed(0)} s · {(g.inputTokens + g.outputTokens).toLocaleString('en')} tokens

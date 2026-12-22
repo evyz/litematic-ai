@@ -30,7 +30,7 @@ const (
 
 var (
 	ErrChatBusy  = errors.New("this chat is still waiting for an answer")
-	ErrNotAuthor = errors.New("only the author can write to this chat")
+	ErrNotAuthor = errors.New("only the author can change this chat")
 	ErrQueueFull = errors.New("you already have 5 requests in the queue")
 )
 
@@ -109,7 +109,7 @@ func withAuthor(db *gorm.DB, userID int64) *gorm.DB {
 // Chats returns chats of a project: first the user's own, then the others, the last used first.
 func (s *Store) Chats(ctx context.Context, userID int64, mapID string) ([]Chat, error) {
 	chats := []Chat{}
-	err := withAuthor(s.db.WithContext(ctx), userID).Where("map_id = ?", mapID).
+	err := withAuthor(s.db.WithContext(ctx), userID).Where("map_id = ? and chats.deleted_at is null", mapID).
 		Order("mine desc, updated_at desc").Limit(chatLimit).Find(&chats).Error
 	return chats, err
 }
@@ -120,7 +120,8 @@ func findChat(db *gorm.DB, userID int64, id string) (Chat, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return chat, ErrNotFound
 	}
-	err := db.Where("chats.id = ? and map_id in (select map_id from map_access where user_id = ?)", id, userID).Take(&chat).Error
+	err := db.Where("chats.id = ? and chats.deleted_at is null and map_id in (select map_id from map_access where user_id = ?)", id, userID).
+		Take(&chat).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return chat, ErrNotFound
 	}
@@ -140,7 +141,28 @@ func (s *Store) Chat(ctx context.Context, userID int64, id string) (Chat, []Gene
 // Generation finds a request in any project the user can open.
 func (s *Store) Generation(ctx context.Context, userID int64, id string) (Generation, error) {
 	return findGeneration(s.db.WithContext(ctx).Where(`chat_id in (
-		select c.id from chats c join map_access a on a.map_id = c.map_id where a.user_id = ?)`, userID), id)
+		select c.id from chats c join map_access a on a.map_id = c.map_id where a.user_id = ? and c.deleted_at is null)`, userID), id)
+}
+
+// DeleteChat hides a chat of the user and returns its unfinished requests, which must be canceled.
+// Builds that are already placed stay on the map.
+func (s *Store) DeleteChat(ctx context.Context, userID int64, id string) ([]string, error) {
+	var active []string
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Continue locks the chat too, so no new request can come after this.
+		chat, err := findChat(tx.Clauses(clause.Locking{Strength: "UPDATE"}), userID, id)
+		if err != nil {
+			return err
+		}
+		if chat.UserID != userID {
+			return ErrNotAuthor
+		}
+		if err := tx.Model(&chat).Update("deleted_at", time.Now()).Error; err != nil {
+			return err
+		}
+		return tx.Model(&Generation{}).Where("chat_id = ? and status in ('queued', 'running')", id).Pluck("id", &active).Error
+	})
+	return active, err
 }
 
 func findGeneration(db *gorm.DB, id string) (Generation, error) {

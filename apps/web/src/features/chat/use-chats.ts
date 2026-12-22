@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  cancelGeneration, continueChat, createChat, getChat, getQueue, listChats, reorderQueue,
+  ApiError, cancelGeneration, continueChat, createChat, deleteChat, getChat, getQueue, listChats, reorderQueue,
   type Chat, type ChatDetails, type Queue,
 } from '@/lib/api'
 import { useWallet } from '../wallet/wallet'
@@ -23,11 +23,19 @@ export function useChats(world: World | null, mapId: string) {
     const request = ++requests.current
     try {
       const [nextChats, nextQueue, nextOpen] = await Promise.all([
-        listChats(mapId), getQueue(), openId ? getChat(openId) : null,
+        listChats(mapId), getQueue(),
+        // Its author may have deleted it.
+        openId ? getChat(openId).catch((e) => (e instanceof ApiError && e.status === 404 ? 'gone' as const : Promise.reject(e))) : null,
       ])
       if (request !== requests.current) return // a later request knows better
       setChats(nextChats)
       setQueue(nextQueue)
+      if (nextOpen === 'gone') {
+        setOpenId(null)
+        setOpen(null)
+        setError('This chat was deleted')
+        return
+      }
       setOpen(nextOpen)
     } catch (e) {
       if (request === requests.current) setError((e as Error).message)
@@ -77,6 +85,13 @@ export function useChats(world: World | null, mapId: string) {
 
   const cancel = (id: string) => run(() => cancelGeneration(id))
 
+  /** Throws, so that the dialog stays open with the error. */
+  const remove = async (id: string) => {
+    await deleteChat(id)
+    // The list is loaded again by itself, because the open chat changes.
+    select(null)
+  }
+
   /** Swaps a waiting request with the user's previous or next one. */
   const move = (id: string, by: -1 | 1) => {
     const waiting = queue.jobs.filter((j) => j.status === 'queued')
@@ -88,5 +103,5 @@ export function useChats(world: World | null, mapId: string) {
     void run(() => reorderQueue(ids))
   }
 
-  return { wallet, chats, queue, openId, open, error, sending, select, send, cancel, move }
+  return { wallet, chats, queue, openId, open, error, sending, select, send, cancel, remove, move }
 }

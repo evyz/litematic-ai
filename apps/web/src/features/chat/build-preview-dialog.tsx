@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { EyeIcon, LoaderCircleIcon } from 'lucide-react'
+import { cn } from 'cn'
+import { LoaderCircleIcon } from 'lucide-react'
 import * as THREE from 'three'
 import { getBuild } from '@/lib/api'
 import { Ghost } from '@/world/ghost'
@@ -67,25 +67,29 @@ async function renderPreview(id: string, canvas: HTMLCanvasElement, signal: Abor
   }
 }
 
+/** A small picture of the build that opens a big one. */
 export function BuildPreviewDialog({ id }: { id: string }) {
   return (
     <Dialog>
-      <Hint text="Preview build">
+      <Hint text="Look closer">
         <DialogTrigger asChild>
-          <Button size="icon-sm" variant="outline" aria-label="Preview build">
-            <EyeIcon />
-          </Button>
+          <button
+            type="button" aria-label="Look at the build closer"
+            className="rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            <BuildPreview id={id} size={320} className="w-40" />
+          </button>
         </DialogTrigger>
       </Hint>
       <DialogContent aria-describedby={undefined} className="sm:max-w-xl">
         <DialogTitle className="sr-only">Build preview</DialogTitle>
-        <BuildPreview id={id} />
+        <BuildPreview id={id} size={1080} className="mx-auto w-full max-w-[75dvh]" />
       </DialogContent>
     </Dialog>
   )
 }
 
-function BuildPreview({ id }: { id: string }) {
+function BuildPreview({ id, size, className }: { id: string; size: number; className: string }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
   useEffect(() => {
@@ -100,11 +104,15 @@ function BuildPreview({ id }: { id: string }) {
   }, [id, state])
 
   return (
-    <div className="relative mx-auto grid aspect-square w-full max-w-[75dvh] place-items-center overflow-hidden rounded-lg border bg-gradient-to-b from-muted/40 to-muted">
-      <canvas ref={ref} width={1080} height={1080} className="absolute inset-0 h-full w-full" role="img" aria-label="Isometric build preview" />
+    <div className={cn('relative grid aspect-square place-items-center overflow-hidden rounded-lg border bg-gradient-to-b from-muted/40 to-muted', className)}>
+      <canvas ref={ref} width={size} height={size} className="absolute inset-0 h-full w-full" role="img" aria-label="Isometric build preview" />
       {state === 'loading' && <LoaderCircleIcon className="size-4 animate-spin text-muted-foreground" />}
       {state === 'failed' && (
-        <button className="relative text-xs underline" onClick={() => setState('loading')}>Retry preview</button>
+        // Inside the small picture a click opens the big one, which tries again by itself.
+        <span role="button" tabIndex={-1} className="relative text-xs underline" onClick={(e) => {
+          e.stopPropagation()
+          setState('loading')
+        }}>Retry preview</span>
       )}
     </div>
   )
