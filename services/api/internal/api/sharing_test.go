@@ -283,5 +283,8 @@ func finish(ctx context.Context, s *store.Store, want string) error {
 		return fmt.Errorf("started %q, want %q", task.ID, want)
 	}
 	plan := `{"name":"Cube","parts":[{"type":"box","from":[0,0,0],"to":[2,2,2],"block":"stone"}]}`
-	return s.Finish(ctx, store.Result{ID: task.ID, Plan: json.RawMessage(plan), InputTokens: 20, OutputTokens: 10})
+	log := `[{"seconds":1.5,"inputTokens":20,"outputTokens":10,"problem":""}]`
+	return s.Finish(ctx, store.Result{
+		ID: task.ID, Plan: json.RawMessage(plan), InputTokens: 20, OutputTokens: 10, Log: json.RawMessage(log),
+	})
 }

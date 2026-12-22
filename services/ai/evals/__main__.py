@@ -5,11 +5,11 @@ import asyncio
 import hashlib
 import json
 import os
-import subprocess
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from app.blocks import build
 from app.generate import MODEL_SCHEMA, build_messages, generate
 from app.llm import Model, ModelError, ModelUnavailable
 
@@ -17,17 +17,22 @@ from .checks import Build, check
 
 HERE = Path(__file__).parent
 RESULTS = HERE / "results"
+RATED = HERE / "rated.json"  # written by scripts/generations.sh, not in git: these are prompts of users
 TIME_LIMIT = 180  # seconds for one build
 
 
 async def main() -> None:
     parser = argparse.ArgumentParser(prog="evals")
     parser.add_argument("--runs", type=int, default=2, help="how many times to repeat every request")
-    parser.add_argument("--only", nargs="+", metavar="ID", help="only these cases, kinds or sets (dev, control)")
+    parser.add_argument("--only", nargs="+", metavar="ID",
+                        help="only these cases, kinds or sets: dev, control, or rated from make generations ARGS=rated")
     parser.add_argument("--recheck", action="store_true", help="check the last report again, without the model")
     args = parser.parse_args()
 
     sets = json.loads((HERE / "cases.json").read_text("utf-8"))
+    # The rated requests of users: they change with every export, so they run only when asked for.
+    if args.only and "rated" in args.only and RATED.exists():
+        sets["rated"] = json.loads(RATED.read_text("utf-8"))
     cases = [case | {"set": name} for name, group in sets.items() for case in group]
     if args.recheck:
         recheck({case["id"]: case for case in cases})
@@ -93,12 +98,12 @@ async def evaluate(model: Model, case: dict) -> dict:
         out["error"] = str(error)
     out["seconds"] = round(time.monotonic() - start, 1)
     if out["plan"]:
-        blocks = subprocess.run(["plan-blocks"], input=json.dumps(out["plan"]), capture_output=True, text=True)
-        if blocks.returncode:
-            out["error"] = blocks.stderr.strip()
+        built = await build(out["plan"])
+        out["build"] = built.preview
+        if built.preview:
+            out["checks"] = check(case, Build(built.preview))
         else:
-            out["build"] = json.loads(blocks.stdout)
-            out["checks"] = check(case, Build(out["build"]))
+            out["error"] = built.explain()
     return out
 
 

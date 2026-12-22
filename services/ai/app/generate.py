@@ -2,18 +2,21 @@
 
 import json
 import logging
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
 
+from .blocks import build
 from .llm import MAX_TOKENS, Model
 
 log = logging.getLogger(__name__)
 
 MAX_ATTEMPTS = 3
 MIN_ANSWER = 300  # tokens, a smaller limit cuts even simple plans
+LOG_ANSWER = 2000  # characters of a rejected answer kept in the log
 CONTRACTS = Path(__file__).parents[3] / "contracts"
 SCHEMA = json.loads((CONTRACTS / "plan.schema.json").read_text("utf-8"))
 EXAMPLES = json.loads((CONTRACTS / "plan.examples.json").read_text("utf-8"))
@@ -59,6 +62,8 @@ class Result:
     attempts: int = 0
     input_tokens: int = 0
     output_tokens: int = 0
+    # One entry for every answer of the model, to find out later why a build failed or cost much.
+    log: list[dict] = field(default_factory=list)
 
 
 def compact(plan: dict) -> str:
@@ -108,6 +113,8 @@ async def generate(model: Model, prompt: str, previous: dict | None,
                    budget: int | None = None, result: Result | None = None) -> Result:
     messages = build_messages(prompt, previous)
     result = result or Result()
+    # A plan with floating parts is still better than no build at all.
+    usable = None
     for attempt in range(1, MAX_ATTEMPTS + 1):
         estimate = 0
         size = len(json.dumps(messages, ensure_ascii=False).encode())
@@ -116,7 +123,7 @@ async def generate(model: Model, prompt: str, previous: dict | None,
         if limit < MIN_ANSWER:
             # Ollama would silently drop the beginning of the request.
             result.error = "This is too long for the model. Write a shorter request or start a new chat."
-            return result
+            break
         if budget is not None:
             # This guess is high: examples, chat history, correction text and chat template overhead.
             estimate = (size + 2) // 3 + 256
@@ -124,21 +131,39 @@ async def generate(model: Model, prompt: str, previous: dict | None,
             limit = min(limit, remaining - estimate)
             if limit <= 0:
                 result.error = "Not enough tokens"
-                return result
+                break
+        started = time.monotonic()
         answer = await model.complete(messages, MODEL_SCHEMA, max_tokens=limit)
         result.attempts = attempt
         # Missing usage must not let retries reuse the entire reservation.
-        result.input_tokens += answer.input_tokens or estimate
-        result.output_tokens += answer.output_tokens or (len(answer.text.encode()) + 2) // 3
+        entry = {
+            "seconds": round(time.monotonic() - started, 1),
+            "inputTokens": answer.input_tokens or estimate,
+            "outputTokens": answer.output_tokens or (len(answer.text.encode()) + 2) // 3,
+            "problem": "",
+        }
+        result.log.append(entry)
+        result.input_tokens += entry["inputTokens"]
+        result.output_tokens += entry["outputTokens"]
         if answer.complete:
-            result.plan, problem = find_problem(answer.text)
-            if result.plan:
-                return result
+            plan, problem = find_problem(answer.text)
+            if plan:
+                built = await build(plan)
+                if built.preview and not built.problems:
+                    result.plan = plan
+                    return result
+                if built.preview:
+                    usable = plan
+                problem = built.explain()
         else:
             problem = "The answer is too long. Use fewer parts."
+        entry |= {"problem": problem, "answer": answer.text[:LOG_ANSWER]}
         log.warning("attempt %d failed: %s", attempt, problem)
         # Only the last mistake is kept: the context of local models is small.
         messages = build_messages(prompt, previous)
         messages[-1]["content"] += f"\n\nYour last answer was rejected: {problem}"
-    result.error = "The model could not make a correct plan. Try to describe the build in another way."
+    else:
+        result.error = "The model could not make a correct plan. Try to describe the build in another way."
+    if usable:
+        result.plan, result.error = usable, ""
     return result

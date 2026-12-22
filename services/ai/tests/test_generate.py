@@ -31,6 +31,10 @@ def fake_model(*answers, requests=None, context=100_000):
 
 EXAMPLE = EXAMPLES[0]["plan"]
 GOOD = json.dumps(EXAMPLE)
+BOX = {"type": "box", "from": [0, 0, 0], "to": [4, 0, 4], "hollow": False, "block": "stone"}
+# A lamp above the slab touches nothing: the plan builds, but it floats.
+FLOATING = {"name": "slab", "parts": [BOX, BOX | {"from": [2, 3, 2], "to": [2, 3, 2], "block": "glowstone"}]}
+NO_BLOCKS = {"name": "nothing", "parts": [BOX | {"block": "air"}]}
 
 
 class FindProblem(unittest.TestCase):
@@ -97,6 +101,30 @@ class Generate(unittest.IsolatedAsyncioTestCase):
         self.assertIn("not valid JSON", requests[1]["messages"][-1]["content"])
         self.assertIn("too long", requests[2]["messages"][-1]["content"])
         self.assertNotIn("not valid JSON", requests[2]["messages"][-1]["content"])
+        # The log keeps every answer, and the rejected ones with the reason.
+        self.assertEqual([(e["inputTokens"], e["outputTokens"], e.get("answer")) for e in result.log],
+                         [(10, 5, "oops"), (10, 5, "{"), (10, 5, None)])
+        self.assertIn("not valid JSON", result.log[0]["problem"])
+        self.assertEqual((result.log[1]["problem"], result.log[2]["problem"]), ("The answer is too long. Use fewer parts.", ""))
+        self.assertTrue(all(isinstance(e["seconds"], float) for e in result.log))
+
+    async def test_floating_parts_are_repaired(self):
+        requests = []
+        result = await generate(fake_model(json.dumps(FLOATING), GOOD, requests=requests), "slab", None)
+        self.assertEqual((result.plan, result.error, result.attempts), (EXAMPLE, "", 2))
+        self.assertIn("Part 2: 1 block at x 2..2, y 3..3, z 2..2 hang in the air.", requests[1]["messages"][-1]["content"])
+
+    async def test_floating_plan_is_better_than_nothing(self):
+        answers = [json.dumps(FLOATING), json.dumps(NO_BLOCKS), "oops"]
+        requests = []
+        result = await generate(fake_model(*answers, requests=requests), "slab", None)
+        self.assertEqual((result.plan, result.error, result.attempts), (FLOATING, "", 3))
+        self.assertIn("cannot be built: the plan has no blocks", requests[2]["messages"][-1]["content"])
+        # Also when the tokens end before the last attempt.
+        await generate(fake_model(GOOD, requests=requests), "slab", None, budget=8000)
+        budget = 8000 - requests[-1]["max_tokens"] + 1
+        result = await generate(fake_model(json.dumps(FLOATING)), "slab", None, budget=budget)
+        self.assertEqual((result.plan, result.error, result.attempts), (FLOATING, "", 1))
 
     async def test_gives_up(self):
         result = await generate(fake_model(*["oops"] * MAX_ATTEMPTS), "cabin", None)

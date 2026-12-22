@@ -1,5 +1,6 @@
-// Command blocks reads a build plan from stdin and prints its blocks.
-// The evals use it, so they check the same blocks that users get.
+// Command blocks reads a build plan from stdin and prints its blocks and what the model should fix.
+// The AI service and the evals use it, so they check the same blocks that users get.
+// A plan that cannot be built exits with 1 and the reason on stderr.
 package main
 
 import (
@@ -31,5 +32,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	return json.NewEncoder(os.Stdout).Encode(blueprint.Preview())
+	return json.NewEncoder(os.Stdout).Encode(struct {
+		Problems []string     `json:"problems"`
+		Preview  plan.Preview `json:"preview"`
+	}{blueprint.Problems(), blueprint.Preview()})
 }

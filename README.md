@@ -133,6 +133,17 @@ make evals ARGS="--recheck"               # check the last builds again, without
 
 The checks find only clear mistakes, so rate the pictures too.
 
+### Generation log
+
+The AI service checks every plan by building its blocks with the API code. Floating parts and plans that cannot be
+built go back to the model, up to three attempts. Every answer is logged with its time, tokens and the reason it was
+rejected. `make generations` shows the last 20 generations and the rejected answers, `make generations ARGS=50` more
+of them, and `make generations ARGS=3f2a` one generation by the start of its id, with every answer and the plan.
+
+Authors rate finished builds in the chat. `make generations ARGS=rated` writes the rated requests to
+`services/ai/evals/rated.json` (not in git, these are prompts of users), and `make evals ARGS="--only rated"` runs
+them. They get only the common checks, so look at the pictures.
+
 There are two sets. `dev` is for work on the prompt and the parts. `control` shows the honest result: never change
 anything to fix one of its requests, or the number stops meaning anything.
 
@@ -168,6 +179,7 @@ anything to fix one of its requests, or the number stops meaning anything.
 | POST | `/api/chats/{id}/generations` | the next `{"prompt"}` in a chat, only for its author |
 | GET | `/api/generations/{id}/blocks` | blocks of a finished build, `?rotation=` is 0 to 3 |
 | POST | `/api/generations/{id}/cancel` | cancel your waiting or running request |
+| PUT | `/api/generations/{id}/rating` | rate a finished build of your chat: `{"rating": 1}`, `-1`, or `0` to take it back |
 | GET, PUT | `/api/queue` | your requests in the queue, change their order with `{"ids"}` |
 | POST | `/api/maps/{id}/place` | put a build on the map: `{"generation", "at", "rotation"}`. It becomes a group |
 | GET | `/api/maps/{id}/groups` | placed builds that can be moved |

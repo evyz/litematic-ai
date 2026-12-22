@@ -74,11 +74,29 @@ func TestDeleteChatPostgres(t *testing.T) {
 	// A paid answer, then a request that waits and one that runs.
 	paid, done := start("editor", "tree")
 	must(finish(ctx, s, done))
-	waiting, _ := start("editor", "house")
+	var seconds string
+	must(db.QueryRow("select log->0->>'seconds' from generations where id = $1", done).Scan(&seconds))
+	if seconds != "1.5" {
+		t.Errorf("log: %q", seconds)
+	}
+	waiting, inQueue := start("editor", "house")
 	running, request := start("editor", "tower")
 	_, err = db.Exec("update generations set status = 'running', started_at = now() where id = $1", request)
 	must(err)
 	kept, _ := start("owner", "wall")
+
+	// Only the author rates, and only a finished answer.
+	rating := "/generations/" + done + "/rating"
+	call("stranger", "PUT", rating, `{"rating":1}`, 404)
+	call("owner", "PUT", rating, `{"rating":1}`, 403)
+	call("editor", "PUT", rating, `{"rating":2}`, 422)
+	call("editor", "PUT", "/generations/"+inQueue+"/rating", `{"rating":-1}`, 409)
+	call("editor", "PUT", rating, `{"rating":-1}`, 204)
+	if got := string(call("owner", "GET", "/chats/"+paid, "", 200)); !strings.Contains(got, `"rating":-1`) {
+		t.Fatalf("chat: %s", got)
+	}
+	call("editor", "PUT", rating, `{"rating":0}`, 204)
+	call("editor", "PUT", rating, `{"rating":1}`, 204)
 	before := wallet("editor")
 	if before.Reserved == 0 {
 		t.Fatal("nothing is reserved")
@@ -116,7 +134,7 @@ func TestDeleteChatPostgres(t *testing.T) {
 		t.Fatalf("%d requests are still active", queued)
 	}
 	// A late answer of the worker changes nothing.
-	must(s.Finish(ctx, store.Result{ID: request, Plan: []byte(`{}`), InputTokens: 20, OutputTokens: 10}))
+	must(s.Finish(ctx, store.Result{ID: request, Plan: []byte(`{}`), InputTokens: 20, OutputTokens: 10, Log: []byte(`"bad"`)}))
 	if w := wallet("editor"); w.Balance != after.Balance {
 		t.Fatalf("paid for a deleted chat: %d", w.Balance)
 	}

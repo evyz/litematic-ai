@@ -28,13 +28,14 @@ func mapError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "not_found", "not found")
 	case errors.Is(err, store.ErrNotAuthor), errors.Is(err, store.ErrNotOwner), errors.Is(err, store.ErrNotPublisher):
 		writeError(w, http.StatusForbidden, "forbidden", err.Error())
-	case errors.Is(err, store.ErrTooLarge), errors.Is(err, store.ErrOutside), errors.Is(err, store.ErrExport):
+	case errors.Is(err, store.ErrTooLarge), errors.Is(err, store.ErrOutside), errors.Is(err, store.ErrExport),
+		errors.Is(err, store.ErrBadRating):
 		writeError(w, http.StatusUnprocessableEntity, "unprocessable", err.Error())
 	case errors.Is(err, store.ErrFunds):
 		writeError(w, http.StatusPaymentRequired, "insufficient_tokens", err.Error())
 	case errors.Is(err, store.ErrChatBusy), errors.Is(err, store.ErrQueueFull), errors.Is(err, errNotReady),
 		errors.Is(err, store.ErrHistoryChanged), errors.Is(err, store.ErrGroupMoved), errors.Is(err, store.ErrAlreadyMember),
-		errors.Is(err, store.ErrPublished):
+		errors.Is(err, store.ErrPublished), errors.Is(err, store.ErrNotRated):
 		writeError(w, http.StatusConflict, "conflict", err.Error())
 	default:
 		internalError(w, err)

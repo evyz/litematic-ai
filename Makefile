@@ -1,4 +1,4 @@
-.PHONY: env up down test evals api web
+.PHONY: env up down test evals generations api web
 
 # Create .env files from all .env.example files
 env:
@@ -23,6 +23,10 @@ test:
 evals: env
 	docker build -q -t litematic-ai-evals --target evals -f services/ai/Dockerfile .
 	docker compose run --rm evals $(ARGS)
+
+# Why recent builds failed or cost much: every answer of the model. For example: make generations ARGS=3f2a
+generations:
+	bash scripts/generations.sh $(ARGS)
 
 # Run the API outside Docker, against the other services from compose
 api: env

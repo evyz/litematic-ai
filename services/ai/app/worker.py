@@ -121,7 +121,7 @@ class Worker:
     async def answer(self, request: dict) -> dict:
         answer = {
             "id": request["id"], "plan": None, "error": "", "model": self.model.name,
-            "attempts": 0, "inputTokens": 0, "outputTokens": 0,
+            "attempts": 0, "inputTokens": 0, "outputTokens": 0, "log": [],
         }
         result = Result()
         try:
@@ -142,6 +142,6 @@ class Worker:
         finally:
             answer.update(
                 plan=result.plan, error=answer["error"] or result.error, attempts=result.attempts,
-                inputTokens=result.input_tokens, outputTokens=result.output_tokens,
+                inputTokens=result.input_tokens, outputTokens=result.output_tokens, log=result.log,
             )
         return answer

@@ -16,6 +16,7 @@ __pycache__/
 
 # Reports of the evals
 services/ai/evals/results/
+services/ai/evals/rated.json
 
 # Logs, OS, IDE
 *.log

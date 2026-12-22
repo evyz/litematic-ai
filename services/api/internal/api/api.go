@@ -69,6 +69,7 @@ func New(ctx context.Context, s *store.Store, q *queue.Queue, k *keycloak.Client
 	mux.HandleFunc("POST /api/chats/{id}/generations", srv.auth(srv.continueChat))
 	mux.HandleFunc("GET /api/generations/{id}/blocks", srv.auth(srv.generationBlocks))
 	mux.HandleFunc("POST /api/generations/{id}/cancel", srv.auth(srv.cancelGeneration))
+	mux.HandleFunc("PUT /api/generations/{id}/rating", srv.auth(srv.rateGeneration))
 	mux.HandleFunc("GET /api/queue", srv.auth(srv.getQueue))
 	mux.HandleFunc("PUT /api/queue", srv.auth(srv.reorderQueue))
 	mux.HandleFunc("GET /ws", srv.websocket)

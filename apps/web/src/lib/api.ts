@@ -245,6 +245,8 @@ export interface Generation {
   inputTokens: number
   outputTokens: number
   attempts: number
+  /** The author's rating of a finished build: 1 good, -1 bad, 0 none. */
+  rating: -1 | 0 | 1
   startedAt: string | null
   finishedAt: string | null
 }
@@ -278,6 +280,8 @@ export const getChat = (id: string) => request<ChatDetails>(`/chats/${id}`)
 export const deleteChat = (id: string) => request<void>(`/chats/${id}`, { method: 'DELETE' })
 export const continueChat = (id: string, prompt: string) => post<void>(`/chats/${id}/generations`, { prompt })
 export const cancelGeneration = (id: string) => post<void>(`/generations/${id}/cancel`)
+export const rateGeneration = (id: string, rating: -1 | 0 | 1) =>
+  request<void>(`/generations/${id}/rating`, { method: 'PUT', body: JSON.stringify({ rating }) })
 export const getQueue = () => request<Queue>('/queue')
 export const reorderQueue = (ids: string[]) =>
   request<void>('/queue', { method: 'PUT', body: JSON.stringify({ ids }) })

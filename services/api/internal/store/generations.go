@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,6 +33,8 @@ var (
 	ErrChatBusy  = errors.New("this chat is still waiting for an answer")
 	ErrNotAuthor = errors.New("only the author can change this chat")
 	ErrQueueFull = errors.New("you already have 5 requests in the queue")
+	ErrBadRating = errors.New("a rating is 1, -1 or 0")
+	ErrNotRated  = errors.New("only a finished build can be rated")
 )
 
 type Chat struct {
@@ -58,6 +61,7 @@ type Generation struct {
 	InputTokens    int        `json:"inputTokens"`
 	OutputTokens   int        `json:"outputTokens"`
 	Attempts       int        `json:"attempts"`
+	Rating         int        `json:"rating"`
 	CreatedAt      time.Time  `json:"createdAt"`
 	StartedAt      *time.Time `json:"startedAt"`
 	FinishedAt     *time.Time `json:"finishedAt"`
@@ -99,6 +103,8 @@ type Result struct {
 	InputTokens  int             `json:"inputTokens"`
 	OutputTokens int             `json:"outputTokens"`
 	Attempts     int             `json:"attempts"`
+	// Log is stored as it is. Older workers do not send it.
+	Log json.RawMessage `json:"log"`
 }
 
 func withAuthor(db *gorm.DB, userID int64) *gorm.DB {
@@ -163,6 +169,30 @@ func (s *Store) DeleteChat(ctx context.Context, userID int64, id string) ([]stri
 		return tx.Model(&Generation{}).Where("chat_id = ? and status in ('queued', 'running')", id).Pluck("id", &active).Error
 	})
 	return active, err
+}
+
+// Rate sets how the author of the chat likes a finished answer: 1, -1, or 0 to take the rating back.
+func (s *Store) Rate(ctx context.Context, userID int64, id string, rating int) error {
+	if rating < -1 || rating > 1 {
+		return ErrBadRating
+	}
+	g, err := s.Generation(ctx, userID, id)
+	if err != nil {
+		return err
+	}
+	var author int64
+	if err := s.db.WithContext(ctx).Raw("select user_id from chats where id = ?", g.ChatID).Scan(&author).Error; err != nil {
+		return err
+	}
+	if author != userID {
+		return ErrNotAuthor
+	}
+	res := s.db.WithContext(ctx).Model(&Generation{}).Where("id = ? and status = ?", id, StatusDone).
+		Updates(map[string]any{"rating": rating, "rated_at": time.Now()})
+	if res.Error == nil && res.RowsAffected == 0 {
+		return ErrNotRated
+	}
+	return res.Error
 }
 
 func findGeneration(db *gorm.DB, id string) (Generation, error) {
@@ -377,6 +407,9 @@ func (s *Store) Finish(ctx context.Context, r Result) error {
 	values := map[string]any{
 		"status": StatusDone, "error": r.Error, "model": r.Model, "attempts": r.Attempts,
 		"input_tokens": r.InputTokens, "output_tokens": r.OutputTokens,
+	}
+	if json.Valid(r.Log) && bytes.HasPrefix(bytes.TrimSpace(r.Log), []byte("[")) {
+		values["log"] = gorm.Expr("?::jsonb", string(r.Log))
 	}
 	if r.Error == "" {
 		values["plan"] = gorm.Expr("?::jsonb", string(r.Plan))

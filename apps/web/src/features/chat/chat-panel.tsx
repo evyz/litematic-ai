@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { cn } from 'cn'
 import {
-  ArrowLeftIcon, ArrowUpIcon, BoxIcon, ChevronDownIcon, ChevronUpIcon, LoaderCircleIcon, PlusIcon, XIcon,
+  ArrowLeftIcon, ArrowUpIcon, BoxIcon, ChevronDownIcon, ChevronUpIcon, LoaderCircleIcon, PlusIcon, ThumbsDownIcon,
+  ThumbsUpIcon, XIcon,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -177,7 +178,7 @@ function ChatList({ chats: { chats, queue, select, move, cancel }, mapId }: { ch
 const placeText = ({ ahead }: Job) => (ahead === 0 ? 'Next in the queue' : `In queue, ${ahead} ahead`)
 
 function Messages({ chats, onPlace }: { chats: Chats; onPlace: (id: string) => void }) {
-  const { open, openId, queue, cancel, send } = chats
+  const { open, openId, queue, cancel, send, rate } = chats
   const end = useRef<HTMLDivElement>(null)
   const last = open?.generations.at(-1)
   useEffect(() => {
@@ -196,6 +197,7 @@ function Messages({ chats, onPlace }: { chats: Chats; onPlace: (id: string) => v
             generation={g} job={queue.jobs.find((j) => j.id === g.id)} online={queue.online}
             onCancel={open.mine ? () => void cancel(g.id) : undefined} onPlace={() => onPlace(g.id)}
             onRetry={open.mine && g === last ? () => void send(g.prompt) : undefined}
+            onRate={open.mine ? (rating) => void rate(g.id, rating) : undefined}
           />
         </div>
       ))}
@@ -212,9 +214,10 @@ interface AnswerProps {
   onCancel?: () => void
   onPlace: () => void
   onRetry?: () => void
+  onRate?: (rating: -1 | 0 | 1) => void
 }
 
-function Answer({ generation: g, job, online, onCancel, onPlace, onRetry }: AnswerProps) {
+function Answer({ generation: g, job, online, onCancel, onPlace, onRetry, onRate }: AnswerProps) {
   const retry = onRetry && <Button size="xs" variant="outline" onClick={onRetry}>Try again</Button>
   const cancel = onCancel && <Button size="xs" variant="ghost" onClick={onCancel}>Cancel</Button>
   switch (g.status) {
@@ -232,11 +235,14 @@ function Answer({ generation: g, job, online, onCancel, onPlace, onRetry }: Answ
         <div className="grid min-w-0 grid-cols-1 justify-items-start gap-1.5">
           <BuildPreviewDialog id={g.id} />
           <Button size="sm" onClick={onPlace}><BoxIcon /> Place on the map</Button>
-          <Hint text={`${g.model}, ${g.attempts} attempts`} side="bottom">
-            <p className="w-fit text-xs text-muted-foreground tabular-nums">
-              {seconds.toFixed(0)} s · {(g.inputTokens + g.outputTokens).toLocaleString('en')} tokens
-            </p>
-          </Hint>
+          <div className="flex items-center gap-1">
+            <Hint text={`${g.model}, ${g.attempts} attempts`} side="bottom">
+              <p className="mr-1 w-fit text-xs text-muted-foreground tabular-nums">
+                {seconds.toFixed(0)} s · {(g.inputTokens + g.outputTokens).toLocaleString('en')} tokens
+              </p>
+            </Hint>
+            <Rating rating={g.rating} onRate={onRate} />
+          </div>
         </div>
       )
     }
@@ -245,6 +251,29 @@ function Answer({ generation: g, job, online, onCancel, onPlace, onRetry }: Answ
     case 'canceled':
       return <Status text="Canceled">{retry}</Status>
   }
+}
+
+const RATINGS = [
+  { value: 1, icon: ThumbsUpIcon, label: 'Good build', mark: 'text-green-500 hover:text-green-500' },
+  { value: -1, icon: ThumbsDownIcon, label: 'Bad build', mark: 'text-destructive hover:text-destructive' },
+] as const
+
+/** The author rates a build, the others only see the rating. Rated requests are collected for the evals. */
+function Rating({ rating, onRate }: { rating: -1 | 0 | 1; onRate?: (rating: -1 | 0 | 1) => void }) {
+  return RATINGS.map(({ value, icon: Icon, label, mark }) => {
+    const chosen = rating === value
+    if (!onRate) return chosen && <Icon key={value} aria-label={label} className={cn('size-3', mark)} />
+    return (
+      <Hint key={value} text={chosen ? 'Take back the rating' : label} side="bottom">
+        <Button
+          size="icon-xs" variant="ghost" aria-label={label} aria-pressed={chosen}
+          className={cn(chosen ? mark : 'text-muted-foreground')} onClick={() => onRate(chosen ? 0 : value)}
+        >
+          <Icon className={cn(chosen && 'fill-current')} />
+        </Button>
+      </Hint>
+    )
+  })
 }
 
 function Status({ text, icon, error, children }: { text: ReactNode; icon?: ReactNode; error?: boolean; children?: ReactNode }) {

@@ -142,6 +142,18 @@ func (s *server) cancelGeneration(w http.ResponseWriter, r *http.Request, user s
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (s *server) rateGeneration(w http.ResponseWriter, r *http.Request, user store.User) {
+	var body struct{ Rating int }
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if err := s.store.Rate(r.Context(), user.ID, r.PathValue("id"), body.Rating); err != nil {
+		mapError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 var errNotReady = errors.New("this generation has no result")
 
 // blueprint builds a finished generation. Building is fast, so only the plan is stored.

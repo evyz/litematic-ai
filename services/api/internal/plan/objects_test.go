@@ -99,8 +99,8 @@ func TestHouseSizes(t *testing.T) {
 						}
 					}
 				}
-				if n := connected(bp); n != len(bp.Blocks) {
-					t.Fatalf("%dx%d %s: something floats", width, depth, facing)
+				if problems := bp.Problems(); problems != nil {
+					t.Fatalf("%dx%d %s: %q", width, depth, facing, problems)
 				}
 				if doors != 2 || panes < 12 || ladders != 4 {
 					t.Fatalf("%dx%d %s: %d doors, %d panes, %d ladders", width, depth, facing, doors, panes, ladders)
@@ -151,7 +151,7 @@ func TestTowers(t *testing.T) {
 						Walls: "stone_bricks", Trim: "andesite", Roof: "deepslate_tiles", Door: "oak_door",
 					})
 					name := fmt.Sprint(shape, " ", top, " ", radius, "x", height)
-					if bp.Size != (world.Pos{X: 2*radius + 3, Y: height, Z: 2*radius + 3}) || connected(bp) != len(bp.Blocks) {
+					if bp.Size != (world.Pos{X: 2*radius + 3, Y: height, Z: 2*radius + 3}) || bp.Problems() != nil {
 						t.Fatalf("%s: size %v", name, bp.Size)
 					}
 					door := world.Pos{X: 2*radius + 1, Y: 1, Z: radius + 1}
@@ -200,7 +200,7 @@ func TestBridges(t *testing.T) {
 						t.Fatalf("%s %d %d: too steep at %d", along, length, height, i)
 					}
 				}
-				if len(deck) != length || open < 3 || deck[0] != 0 || connected(bp) != len(bp.Blocks) {
+				if len(deck) != length || open < 3 || deck[0] != 0 || bp.Problems() != nil {
 					t.Fatalf("%s %d %d: deck %d, open %d", along, length, height, len(deck), open)
 				}
 			}
@@ -218,8 +218,8 @@ func TestTrees(t *testing.T) {
 						Type: "tree", At: [3]int{30, 3, 30}, Shape: shape, Height: height, TrunkRadius: trunk, CrownRadius: crown,
 						Trunk: "oak_log", Leaves: "oak_leaves",
 					})
-					if n := connected(bp); n != len(bp.Blocks) {
-						t.Fatalf("%s %d %d %d: %d of %d blocks float", shape, height, crown, trunk, len(bp.Blocks)-n, len(bp.Blocks))
+					if problems := bp.Problems(); problems != nil {
+						t.Fatalf("%s %d %d %d: %q", shape, height, crown, trunk, problems)
 					}
 					if diff := bp.Size.Y - height; diff < -2 || diff > 1 {
 						t.Errorf("%s: height %d, want %d", shape, bp.Size.Y, height)
@@ -228,28 +228,6 @@ func TestTrees(t *testing.T) {
 			}
 		}
 	}
-}
-
-// connected counts blocks that touch each other, diagonals too, starting from the ground.
-func connected(bp *Blueprint) int {
-	seen := map[world.Pos]bool{}
-	var stack []world.Pos
-	for p := range bp.Blocks {
-		if p.Y == 0 {
-			stack, seen[p] = append(stack, p), true
-		}
-	}
-	for len(stack) > 0 {
-		p := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		for i := range 27 {
-			next := world.Pos{X: p.X + i%3 - 1, Y: p.Y + i/3%3 - 1, Z: p.Z + i/9 - 1}
-			if _, ok := bp.Blocks[next]; ok && !seen[next] {
-				stack, seen[next] = append(stack, next), true
-			}
-		}
-	}
-	return len(seen)
 }
 
 func TestFountains(t *testing.T) {
@@ -267,7 +245,7 @@ func TestFountains(t *testing.T) {
 					}
 				}
 			}
-			if bp.Size.X != 2*radius+1 || connected(bp) != len(bp.Blocks) {
+			if bp.Size.X != 2*radius+1 || bp.Problems() != nil {
 				t.Errorf("radius %d, %d tiers: size %v", radius, tiers, bp.Size)
 			}
 		}

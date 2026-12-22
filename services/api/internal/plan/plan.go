@@ -76,6 +76,9 @@ type Part struct {
 type Blueprint struct {
 	Size   world.Pos
 	Blocks map[world.Pos]litematic.Block
+	// For Problems: where 0, 0, 0 is in the plan and which part drew each block. Rotate drops them.
+	corner world.Pos
+	owners map[world.Pos]int
 }
 
 func Parse(data []byte) (Plan, error) {
@@ -87,6 +90,9 @@ func Parse(data []byte) (Plan, error) {
 type builder struct {
 	blocks map[world.Pos]litematic.Block
 	work   int
+	// Only in the main drawing: the number of the part that drew a block, from 1.
+	owners map[world.Pos]int
+	part   int
 }
 
 // layer is when a part is drawn. Ready objects go last, or shapes would cut or bury them.
@@ -106,12 +112,17 @@ func Build(p Plan) (*Blueprint, error) {
 	if len(p.Parts) == 0 || len(p.Parts) > maxParts {
 		return nil, fmt.Errorf("expected from 1 to %d parts", maxParts)
 	}
-	b := &builder{blocks: map[world.Pos]litematic.Block{}}
-	parts := slices.Clone(p.Parts)
-	slices.SortStableFunc(parts, func(a, b Part) int { return cmp.Compare(a.layer(), b.layer()) })
-	for _, part := range parts {
+	b := &builder{blocks: map[world.Pos]litematic.Block{}, owners: map[world.Pos]int{}}
+	order := make([]int, len(p.Parts))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(i, j int) int { return cmp.Compare(p.Parts[i].layer(), p.Parts[j].layer()) })
+	for _, i := range order {
+		part := p.Parts[i]
+		b.part = i + 1
 		if err := b.draw(part); err != nil {
-			return nil, fmt.Errorf("%s: %w", part.Type, err)
+			return nil, fmt.Errorf("part %d (%s): %w", i+1, part.Type, err)
 		}
 		if b.work > maxWork {
 			return nil, errors.New("the build is too large")
@@ -186,11 +197,16 @@ func (b *builder) draw(p Part) error {
 
 func (b *builder) set(x, y, z int, block litematic.Block) {
 	b.work++
+	p := world.Pos{X: x, Y: y, Z: z}
 	if block.Name == litematic.Air {
-		delete(b.blocks, world.Pos{X: x, Y: y, Z: z})
+		delete(b.blocks, p)
+		delete(b.owners, p)
 		return
 	}
-	b.blocks[world.Pos{X: x, Y: y, Z: z}] = block
+	b.blocks[p] = block
+	if b.owners != nil {
+		b.owners[p] = b.part
+	}
 }
 
 func (b *builder) box(p Part, block litematic.Block) {
@@ -438,9 +454,13 @@ func (b *builder) finish() *Blueprint {
 	out := &Blueprint{
 		Size:   world.Pos{X: hi.X - lo.X + 1, Y: hi.Y - lo.Y + 1, Z: hi.Z - lo.Z + 1},
 		Blocks: make(map[world.Pos]litematic.Block, len(b.blocks)),
+		corner: lo,
+		owners: make(map[world.Pos]int, len(b.blocks)),
 	}
 	for p, block := range b.blocks {
-		out.Blocks[world.Pos{X: p.X - lo.X, Y: p.Y - lo.Y, Z: p.Z - lo.Z}] = block
+		moved := world.Pos{X: p.X - lo.X, Y: p.Y - lo.Y, Z: p.Z - lo.Z}
+		out.Blocks[moved] = block
+		out.owners[moved] = b.owners[p]
 	}
 	return out
 }

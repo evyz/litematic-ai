@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  ApiError, cancelGeneration, continueChat, createChat, deleteChat, getChat, getQueue, listChats, reorderQueue,
+  ApiError, cancelGeneration, continueChat, createChat, deleteChat, getChat, getQueue, listChats, rateGeneration, reorderQueue,
   type Chat, type ChatDetails, type Queue,
 } from '@/lib/api'
 import { useWallet } from '../wallet/wallet'
@@ -84,6 +84,7 @@ export function useChats(world: World | null, mapId: string) {
   }
 
   const cancel = (id: string) => run(() => cancelGeneration(id))
+  const rate = (id: string, rating: -1 | 0 | 1) => run(() => rateGeneration(id, rating))
 
   /** Throws, so that the dialog stays open with the error. */
   const remove = async (id: string) => {
@@ -103,5 +104,5 @@ export function useChats(world: World | null, mapId: string) {
     void run(() => reorderQueue(ids))
   }
 
-  return { wallet, chats, queue, openId, open, error, sending, select, send, cancel, remove, move }
+  return { wallet, chats, queue, openId, open, error, sending, select, send, cancel, rate, remove, move }
 }

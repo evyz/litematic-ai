@@ -105,7 +105,8 @@ func TestRotate(t *testing.T) {
 	if got := at(turned, 0, 1, 0); got != "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false,powered=false]" {
 		t.Errorf("door: %q", got)
 	}
-	if !reflect.DeepEqual(bp, bp.Rotate(4)) || !reflect.DeepEqual(bp.Rotate(1).Rotate(3), bp) {
+	same := func(a, b *Blueprint) bool { return a.Size == b.Size && reflect.DeepEqual(a.Blocks, b.Blocks) }
+	if !same(bp, bp.Rotate(4)) || !same(bp.Rotate(1).Rotate(3), bp) {
 		t.Error("a full turn changes the build")
 	}
 }
