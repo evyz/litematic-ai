@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/evyz/litematic-ai/services/api/internal/cache"
+	"github.com/evyz/litematic-ai/services/api/internal/files"
 	"github.com/evyz/litematic-ai/services/api/internal/store"
 )
 
@@ -66,4 +67,20 @@ func noRedis(t *testing.T) *cache.Cache {
 		t.Fatal(err)
 	}
 	return c
+}
+
+// testFiles is a bucket of its own in the S3 of the tests, removed at the end.
+func testFiles(t *testing.T, ctx context.Context) *files.Bucket {
+	t.Helper()
+	endpoint := os.Getenv("S3_ENDPOINT")
+	if endpoint == "" {
+		t.Fatal("S3_ENDPOINT is required with DB_TEST, scripts/test-api.sh starts RustFS")
+	}
+	name := "test-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:20]
+	b, err := files.Open(ctx, endpoint, os.Getenv("S3_ACCESS_KEY"), os.Getenv("S3_SECRET_KEY"), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { b.DeletePrefix(context.Background(), "") })
+	return b
 }

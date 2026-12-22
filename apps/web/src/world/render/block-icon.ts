@@ -1,10 +1,11 @@
 import { blockType } from '../blocks/registry'
 import { parseState, type Box } from '../blocks/types'
-import { loadLayer } from './textures'
+import { loadLayer, onTexturePackChange } from './textures'
 
 const SIZE = 32
 
 const icons = new Map<string, Promise<string | null>>()
+onTexturePackChange(() => icons.clear())
 
 /**
  * A small picture of a block for lists: a cube seen from above, or a flat picture for plants.

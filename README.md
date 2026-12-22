@@ -28,7 +28,8 @@ make up
 ```
 
 This creates missing `.env` files and starts everything. Open http://localhost:3000.
-The API is on `localhost:8080`, Postgres on `localhost:5433`. Without `make`:
+The API is on `localhost:8080`, Postgres on `localhost:5433`, the RustFS console (S3 storage of texture packs) on
+http://127.0.0.1:9001/rustfs/console/. Without `make`:
 
 ```
 bash scripts/copy-env.sh
@@ -180,6 +181,12 @@ anything to fix one of its requests, or the number stops meaning anything.
 | GET | `/api/generations/{id}/blocks` | blocks of a finished build, `?rotation=` is 0 to 3 |
 | POST | `/api/generations/{id}/cancel` | cancel your waiting or running request |
 | PUT | `/api/generations/{id}/rating` | rate a finished build of your chat: `{"rating": 1}`, `-1`, or `0` to take it back |
+| POST | `/api/packs` | upload a texture pack: a resource pack `.zip` or the game `.jar`, up to 100 MB, in the `file` field |
+| GET | `/api/packs` | your texture packs |
+| GET | `/api/packs/{id}` | your texture pack with the names of its textures |
+| DELETE | `/api/packs/{id}` | delete your texture pack |
+| GET | `/api/packs/{id}/textures/{namespace}/{name}.png` | one texture, without a login, cached forever |
+| GET | `/api/packs/{id}/icon` | `pack.png` of the pack |
 | GET, PUT | `/api/queue` | your requests in the queue, change their order with `{"ids"}` |
 | POST | `/api/maps/{id}/place` | put a build on the map: `{"generation", "at", "rotation"}`. It becomes a group |
 | GET | `/api/maps/{id}/groups` | placed builds that can be moved |

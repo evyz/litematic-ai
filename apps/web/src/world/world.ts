@@ -13,7 +13,7 @@ import { LoadedChunks } from './published'
 import { raycast, type Hit } from './raycast'
 import { createSectionMeshes, type LayerKind, type Materials } from './render/geometry'
 import { createMaterials, setFog } from './render/materials'
-import { createTextureArray } from './render/textures'
+import { createTextureArray, onTexturePackChange } from './render/textures'
 import { SelectionBox, type Box, type Vec3 } from './selection'
 import { ChunkSocket } from './socket'
 
@@ -108,6 +108,10 @@ export class World {
   private lastTarget: string | null = null
   private cameraChunk: { cx: number; cz: number } | null = null
   private disposed = false
+  /** What the current palette needs, and which load is the newest. */
+  private textureRequests: TextureRequest[] = []
+  private textureLoads = 0
+  private readonly stopPackListener = onTexturePackChange(() => void this.loadTextures(this.textureRequests))
 
   constructor({ container, map, source, settings, camera }: Config) {
     this.container = container
@@ -285,6 +289,7 @@ export class World {
 
   dispose() {
     this.disposed = true
+    this.stopPackListener()
     this.reportCamera()
     this.renderer.setAnimationLoop(null)
     this.socket.close()
@@ -319,13 +324,15 @@ export class World {
     this.palette = palette
     const { blocks, textures } = compilePalette(palette)
     this.post({ type: 'palette', blocks })
+    this.textureRequests = textures
     void this.loadTextures(textures)
   }
 
+  /** The palette only grows, and the pack may change: the newest load wins. Meshes keep their layers. */
   private async loadTextures(requests: TextureRequest[]) {
+    const load = ++this.textureLoads
     const textures = await createTextureArray(requests)
-    // A longer palette may have come, and its textures may already be here.
-    if (this.disposed || (this.textures && this.textures.image.depth > textures.image.depth)) {
+    if (this.disposed || load !== this.textureLoads) {
       textures.dispose()
       return
     }

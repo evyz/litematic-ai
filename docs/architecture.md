@@ -16,6 +16,7 @@ flowchart TB
     O["Ollama<br/>модель, на Windows или в Docker"]
     M["payments<br/>тестовая оплата, :8090"]
     D[("redis<br/>кто в проекте, камеры, лимит приглашений")]
+    S[("rustfs<br/>S3: текстурпаки, :9000")]
 
     B -->|"HTTP: страница, /api"| N
     B <-->|"WebSocket /ws"| N
@@ -31,6 +32,7 @@ flowchart TB
     B -->|"открывает страницу оплаты"| M
     M -->|"HTTP webhook с подписью HMAC"| G
     G -->|"RESP, pub/sub"| D
+    G -->|"S3: картинки паков"| S
 ```
 
 | Кто | К кому | Как | Зачем |
@@ -41,6 +43,7 @@ flowchart TB
 | api | postgres | SQL | Все данные |
 | api | redis | RESP | Кто в проекте и где его камера, лимит приглашений: 20 в минуту. Без Redis карта и правки работают, нет только аватарок и лимита |
 | api | rabbitmq | AMQP | Отдать работу модели, получить ответ |
+| api | rustfs | S3 | Картинки текстурпаков: `packs/<id>/textures/<namespace>/<name>.png` и `packs/<id>/pack.png`. Браузер получает их через API с вечным кешем, пак после загрузки не меняется |
 | ai | rabbitmq | AMQP | Взять запрос, вернуть план постройки |
 | ai | Ollama | HTTP | Спросить модель |
 | payments | api | HTTP | Сообщить об оплате |

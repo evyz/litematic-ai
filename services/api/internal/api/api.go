@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/evyz/litematic-ai/services/api/internal/cache"
+	"github.com/evyz/litematic-ai/services/api/internal/files"
 	"github.com/evyz/litematic-ai/services/api/internal/keycloak"
 	"github.com/evyz/litematic-ai/services/api/internal/litematic"
 	"github.com/evyz/litematic-ai/services/api/internal/queue"
@@ -32,11 +33,15 @@ type server struct {
 	queue    *queue.Queue
 	keycloak *keycloak.Client
 	cache    *cache.Cache
+	files    *files.Bucket
 }
 
 // New also starts checking sessions in the background until ctx is done.
-func New(ctx context.Context, s *store.Store, q *queue.Queue, k *keycloak.Client, c *cache.Cache) http.Handler {
-	srv := &server{s, newHub(c), q, k, c}
+func New(ctx context.Context, s *store.Store, q *queue.Queue, k *keycloak.Client, c *cache.Cache, opts ...Option) http.Handler {
+	srv := &server{store: s, hub: newHub(c), queue: q, keycloak: k, cache: c}
+	for _, opt := range opts {
+		opt(srv)
+	}
 	go srv.watchSessions(ctx)
 	go c.WatchPresence(ctx, srv.hub.peerChanged)
 	q.OnChange = srv.hub.queueChanged
@@ -47,6 +52,7 @@ func New(ctx context.Context, s *store.Store, q *queue.Queue, k *keycloak.Client
 	srv.memberRoutes(mux)
 	srv.groupRoutes(mux)
 	srv.publicationRoutes(mux)
+	srv.packRoutes(mux)
 	mux.HandleFunc("GET /healthz", srv.health)
 	mux.HandleFunc("POST /api/auth/login", srv.login)
 	mux.HandleFunc("POST /api/auth/register", srv.register)

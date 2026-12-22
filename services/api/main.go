@@ -12,6 +12,7 @@ import (
 
 	"github.com/evyz/litematic-ai/services/api/internal/api"
 	"github.com/evyz/litematic-ai/services/api/internal/cache"
+	"github.com/evyz/litematic-ai/services/api/internal/files"
 	"github.com/evyz/litematic-ai/services/api/internal/keycloak"
 	"github.com/evyz/litematic-ai/services/api/internal/queue"
 	"github.com/evyz/litematic-ai/services/api/internal/store"
@@ -48,8 +49,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	bucket, err := files.FromEnv(ctx)
+	if err != nil {
+		return err
+	}
 	jobs := queue.New(db, rabbitURL)
-	handler := api.New(ctx, db, jobs, keycloak.New(keycloakURL, secret), redis)
+	handler := api.New(ctx, db, jobs, keycloak.New(keycloakURL, secret), redis, api.WithFiles(bucket))
 	go jobs.Run(ctx)
 
 	srv := &http.Server{

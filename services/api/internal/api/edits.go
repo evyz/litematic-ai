@@ -35,7 +35,7 @@ func mapError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusPaymentRequired, "insufficient_tokens", err.Error())
 	case errors.Is(err, store.ErrChatBusy), errors.Is(err, store.ErrQueueFull), errors.Is(err, errNotReady),
 		errors.Is(err, store.ErrHistoryChanged), errors.Is(err, store.ErrGroupMoved), errors.Is(err, store.ErrAlreadyMember),
-		errors.Is(err, store.ErrPublished), errors.Is(err, store.ErrNotRated):
+		errors.Is(err, store.ErrPublished), errors.Is(err, store.ErrNotRated), errors.Is(err, store.ErrTooManyPacks):
 		writeError(w, http.StatusConflict, "conflict", err.Error())
 	default:
 		internalError(w, err)
