@@ -21,13 +21,16 @@ mocks/        sample .litematic files
 
 ## Run
 
+**[SETUP.md](SETUP.md)** is the full guide: what you need, the model (Ollama on your machine, Ollama in Docker with
+an NVIDIA GPU or a cloud API with your key), first steps, ports and what to do when something is wrong.
+
 Requires Docker with Compose and `make`.
 
 ```
 make up
 ```
 
-This creates missing `.env` files and starts everything. Open http://localhost:3000.
+This creates missing `.env` files and starts everything. Open http://localhost:3000 and log in as `test` / `test`.
 The API is on `localhost:8080`, Postgres on `localhost:5433`, the RustFS console (S3 storage of texture packs) on
 http://127.0.0.1:9001/rustfs/console/. Without `make`:
 
@@ -89,17 +92,20 @@ go through the console.
 A request goes to a queue in Postgres, then through RabbitMQ to `services/ai`. The model answers with a short
 [plan](contracts/plan.schema.json) of boxes, spheres, roofs and so on, and the API turns it into blocks.
 
-Any OpenAI-compatible server works, see `LLM_*` in `.env`. By default it is Ollama from compose with an NVIDIA GPU:
+Any OpenAI-compatible server works, see `LLM_*` in `.env` and [SETUP.md](SETUP.md#the-model). By default it is
+Ollama installed on your machine:
 
 ```
-docker compose exec ollama ollama pull qwen3.5:9b
+ollama pull qwen3.5:9b
 ```
 
 While the model is off, requests wait in the queue.
 
 ### Token wallet
 
-New accounts start at zero. In **AI chats**, click the token balance and choose **Top up**.
+Every account gets 10,000 welcome tokens once, at its next login (`WELCOME_TOKENS` in `.env`, 0 turns them off).
+Top-ups and welcome tokens come as notifications in the bell menu. The profile keeps spending and top-ups apart.
+In **AI chats**, click the token balance and choose **Top up**.
 The local test page opens in a new tab at http://127.0.0.1:8090 and accepts 1 to 10,000,000
 tokens. No money changes hands. If confirmation fails, resubmit the same amount on the same page.
 The menu shows available and reserved tokens and the latest 50 transactions.

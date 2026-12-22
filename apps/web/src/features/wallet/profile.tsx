@@ -4,7 +4,8 @@ import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
-import { getSettings, getWallet, saveSettings, type Settings, type Wallet } from '@/lib/api'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { entryTitle, getSettings, getWallet, saveSettings, type WalletHistory, type Settings, type Wallet, type WalletEntry } from '@/lib/api'
 import { SpendingCalendar } from './spending-calendar'
 import { TopUp, useWallet } from './wallet'
 
@@ -61,7 +62,7 @@ export function ProfilePage() {
         </dl>
         <SpendingCalendar spent={wallet.spent} />
         <PublicSettings name={wallet.name} />
-        <History key={wallet.entries[0]?.id} wallet={wallet} />
+        <HistoryTabs wallet={wallet} />
       </>}
     </main>
   )
@@ -112,17 +113,39 @@ function PublicSettings({ name }: { name: string }) {
   )
 }
 
-function History({ wallet }: { wallet: Wallet }) {
-  const [entries, setEntries] = useState(wallet.entries)
-  const [more, setMore] = useState(wallet.hasMore)
+/** Spending and credits are apart: spending has prompts and usage, credits only the amount. */
+function HistoryTabs({ wallet }: { wallet: Wallet }) {
+  const [tab, setTab] = useState<WalletHistory>('spending')
+  // A change of the wallet loads the history again.
+  const key = `${wallet.entries[0]?.id}:${wallet.balance}`
+  return (
+    <section className="space-y-3">
+      <Tabs value={tab} onValueChange={(next) => setTab(next as WalletHistory)}>
+        <header className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold">Transaction history</h2>
+          <TabsList>
+            <TabsTrigger value="spending">Spending</TabsTrigger>
+            <TabsTrigger value="credits">Top-ups</TabsTrigger>
+          </TabsList>
+        </header>
+        <TabsContent value="spending"><HistoryList key={key} history="spending" /></TabsContent>
+        <TabsContent value="credits"><HistoryList key={key} history="credits" /></TabsContent>
+      </Tabs>
+    </section>
+  )
+}
+
+function HistoryList({ history }: { history: WalletHistory }) {
+  const [entries, setEntries] = useState<WalletEntry[] | null>(null)
+  const [more, setMore] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  async function loadMore() {
+  async function load(before?: string) {
     setLoading(true)
     setError('')
     try {
-      const page = await getWallet(entries.at(-1)?.id)
-      setEntries((rows) => [...rows, ...page.entries])
+      const page = await getWallet(before, history)
+      setEntries((rows) => before ? [...(rows ?? []), ...page.entries] : page.entries)
       setMore(page.hasMore)
     } catch (e) {
       setError((e as Error).message)
@@ -130,18 +153,22 @@ function History({ wallet }: { wallet: Wallet }) {
       setLoading(false)
     }
   }
+  useEffect(() => {
+    void load()
+  }, [])
 
+  const empty = history === 'credits' ? 'No top-ups yet' : 'Nothing spent yet'
   return (
-    <section className="space-y-3">
-      <h2 className="text-lg font-semibold">Transaction history</h2>
+    <div className="space-y-3">
       <ol className="divide-y rounded-xl border bg-card text-sm">
-        {!entries.length && <li className="p-6 text-center text-muted-foreground">No transactions yet</li>}
-        {entries.map((row) => {
-          const credit = row.kind === 'topup'
+        {!entries && !error && <li className="p-6 text-center text-muted-foreground">Loading…</li>}
+        {entries?.length === 0 && <li className="p-6 text-center text-muted-foreground">{empty}</li>}
+        {entries?.map((row) => {
+          const credit = row.kind !== 'generation'
           return (
             <li key={row.id} className="flex flex-wrap justify-between gap-3 p-4">
               <div className="min-w-40 flex-1 space-y-1">
-                <p className="font-medium [overflow-wrap:anywhere]">{credit ? 'Top up' : row.project}</p>
+                <p className="font-medium [overflow-wrap:anywhere]">{credit ? entryTitle(row) : row.project}</p>
                 {/* TODO: Link each generation to its original chat when chat deep links are available. */}
                 {!credit && <>
                   <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{row.prompt}</p>
@@ -161,8 +188,8 @@ function History({ wallet }: { wallet: Wallet }) {
           )
         })}
       </ol>
-      {error && <p role="alert">{error}</p>}
-      {more && <Button variant="outline" disabled={loading} onClick={loadMore}>{loading ? 'Loading…' : 'Load older transactions'}</Button>}
-    </section>
+      {error && <p role="alert">{error} <Button variant="outline" onClick={() => void load(entries?.at(-1)?.id)}>Retry</Button></p>}
+      {more && <Button variant="outline" disabled={loading} onClick={() => void load(entries?.at(-1)?.id)}>{loading ? 'Loading…' : 'Load older transactions'}</Button>}
+    </div>
   )
 }

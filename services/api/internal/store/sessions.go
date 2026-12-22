@@ -38,15 +38,21 @@ func (s *Store) CreateSession(ctx context.Context, keycloakID, name, refreshToke
 	raw := make([]byte, 32)
 	rand.Read(raw)
 	token := hex.EncodeToString(raw)
-	return token, s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		user, err := saveUser(tx, keycloakID, name)
-		if err != nil {
+	var user User
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var err error
+		if user, err = saveUser(tx, keycloakID, name); err != nil {
 			return err
 		}
 		return tx.Omit("User").Create(&Session{
 			TokenHash: hashToken(token), UserID: user.ID, RefreshToken: refreshToken, ExpiresAt: time.Now().Add(sessionTTL),
 		}).Error
 	})
+	if err != nil {
+		return "", err
+	}
+	// At login, so accounts made before welcome tokens get them too.
+	return token, s.GrantWelcome(ctx, user.ID, s.WelcomeTokens)
 }
 
 // saveUser creates the user of a Keycloak account, or updates the name: an admin may have changed it.

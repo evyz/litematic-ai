@@ -28,7 +28,12 @@ func (s *server) walletRoutes(mux *http.ServeMux) {
 			}
 			before = id
 		}
-		wallet, err := s.store.WalletPage(r.Context(), u.ID, before)
+		history := r.URL.Query().Get("history")
+		if history != store.HistoryAll && history != store.HistoryCredits && history != store.HistorySpending {
+			writeError(w, 400, "invalid_history", "Invalid history kind")
+			return
+		}
+		wallet, err := s.store.WalletPage(r.Context(), u.ID, before, history)
 		if err != nil {
 			internalError(w, err)
 			return
@@ -47,6 +52,27 @@ func (s *server) walletRoutes(mux *http.ServeMux) {
 			return
 		}
 		writeJSON(w, 200, days)
+	}))
+	mux.HandleFunc("GET /api/wallet/credits", s.auth(func(w http.ResponseWriter, r *http.Request, u store.User) {
+		credits, err := s.store.Credits(r.Context(), u.ID)
+		if err != nil {
+			internalError(w, err)
+			return
+		}
+		writeJSON(w, 200, credits)
+	}))
+	mux.HandleFunc("POST /api/wallet/credits/seen", s.auth(func(w http.ResponseWriter, r *http.Request, u store.User) {
+		var body struct {
+			UpTo int64 `json:"upTo,string"`
+		}
+		if !readJSON(w, r, &body) {
+			return
+		}
+		if err := s.store.SeeCredits(r.Context(), u.ID, body.UpTo); err != nil {
+			internalError(w, err)
+			return
+		}
+		w.WriteHeader(204)
 	}))
 	if !enabled {
 		return

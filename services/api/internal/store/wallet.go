@@ -35,10 +35,17 @@ type Entry struct {
 }
 
 func (s *Store) Wallet(ctx context.Context, id int64) (Wallet, error) {
-	return s.WalletPage(ctx, id, 0)
+	return s.WalletPage(ctx, id, 0, "")
 }
 
-func (s *Store) WalletPage(ctx context.Context, id, before int64) (Wallet, error) {
+// Kinds of history: everything, only credits (top-ups and welcome tokens) or only spending.
+const (
+	HistoryAll      = ""
+	HistoryCredits  = "credits"
+	HistorySpending = "spending"
+)
+
+func (s *Store) WalletPage(ctx context.Context, id, before int64, history string) (Wallet, error) {
 	var w Wallet
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Table("users").Select("name,balance,reserved").Clauses(clause.Locking{Strength: "SHARE"}).Where("id=?", id).Take(&w).Error; err != nil {
@@ -46,7 +53,7 @@ func (s *Store) WalletPage(ctx context.Context, id, before int64) (Wallet, error
 		}
 		var totals struct{ Spent, Added int64 }
 		if err := tx.Raw(`select coalesce(-sum(tokens) filter(where kind='generation'),0) spent,
-coalesce(sum(tokens) filter(where kind='topup'),0) added from wallet_entries where user_id=?`, id).Scan(&totals).Error; err != nil {
+coalesce(sum(tokens) filter(where kind<>'generation'),0) added from wallet_entries where user_id=?`, id).Scan(&totals).Error; err != nil {
 			return err
 		}
 		w.Spent, w.Added = totals.Spent, totals.Added
@@ -58,6 +65,12 @@ g.prompt,g.input_tokens,g.output_tokens,m.name as project`).
 			Where("e.user_id=?", id)
 		if before > 0 {
 			q = q.Where("e.id < ?", before)
+		}
+		switch history {
+		case HistoryCredits:
+			q = q.Where("e.kind <> 'generation'")
+		case HistorySpending:
+			q = q.Where("e.kind = 'generation'")
 		}
 		w.Entries = []Entry{}
 		if err := q.Order("e.id desc").Limit(51).Scan(&w.Entries).Error; err != nil {
@@ -140,4 +153,35 @@ func (s *Store) Pay(ctx context.Context, payment string, tokens int64) error {
 		}
 		return true, tx.Exec("insert into wallet_entries(user_id,kind,tokens,balance_after,payment_id) values (?,'topup',?,?,?)", id, tokens, w.Balance+tokens, payment).Error
 	})
+}
+
+// GrantWelcome gives the account its welcome tokens once. Nothing happens if it already has them.
+func (s *Store) GrantWelcome(ctx context.Context, id, tokens int64) error {
+	if tokens <= 0 {
+		return nil
+	}
+	return s.walletTx(ctx, id, func(tx *gorm.DB, w Wallet) (bool, error) {
+		res := tx.Exec(`insert into wallet_entries(user_id,kind,tokens,balance_after) values (?,'welcome',?,?)
+on conflict (user_id) where kind='welcome' do nothing`, id, tokens, w.Balance+tokens)
+		if res.Error != nil || res.RowsAffected == 0 {
+			return false, res.Error
+		}
+		return true, tx.Exec("update users set balance=balance+? where id=?", tokens, id).Error
+	})
+}
+
+// Credits returns the credits the user has not seen in the notifications yet, newest first.
+func (s *Store) Credits(ctx context.Context, id int64) ([]Entry, error) {
+	entries := []Entry{}
+	err := s.db.WithContext(ctx).Table("wallet_entries e").Select("e.id,e.kind,e.tokens,e.balance_after,e.created_at").
+		Joins("join users u on u.id=e.user_id").
+		Where("e.user_id=? and e.kind<>'generation' and e.id>u.credits_seen", id).
+		Order("e.id desc").Limit(20).Scan(&entries).Error
+	return entries, err
+}
+
+// SeeCredits marks the credits up to this entry as seen.
+func (s *Store) SeeCredits(ctx context.Context, id, upTo int64) error {
+	return s.db.WithContext(ctx).Exec(`update users set credits_seen=greatest(credits_seen,
+(select coalesce(max(id),0) from wallet_entries where user_id=? and id<=?)) where id=?`, id, upTo, id).Error
 }

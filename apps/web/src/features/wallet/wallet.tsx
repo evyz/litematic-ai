@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Link } from "react-router"
 import { onAccountEvent } from '@/lib/account-events'
-import { createPayment, getWallet, type Wallet } from '@/lib/api'
+import { createPayment, entryTitle, getWallet, type Wallet } from '@/lib/api'
 import type { World } from '@/world/world'
 
 export function useWallet(world: World | null) {
@@ -97,7 +97,7 @@ export function WalletMenu({ wallet, error, refresh }: ReturnType<typeof useWall
             {wallet.entries.map((entry, index) => (
               <li key={index} className="py-1">
                 <div className="flex justify-between">
-                  {entry.kind === 'topup' ? 'Top up' : 'Generation'}
+                  {entryTitle(entry)}
                   <strong>{entry.tokens > 0 && '+'}{format(entry.tokens)}</strong>
                 </div>
                 <div className="text-muted-foreground">

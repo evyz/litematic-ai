@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -32,6 +33,12 @@ func run() error {
 	db, err := store.Open(ctx)
 	if err != nil {
 		return err
+	}
+	db.WelcomeTokens = 10000
+	if value := os.Getenv("WELCOME_TOKENS"); value != "" {
+		if db.WelcomeTokens, err = strconv.ParseInt(value, 10, 64); err != nil || db.WelcomeTokens < 0 {
+			return errors.New("WELCOME_TOKENS must be a number of tokens, 0 or more")
+		}
 	}
 	rabbitURL := os.Getenv("RABBITMQ_URL")
 	if rabbitURL == "" {

@@ -337,10 +337,35 @@ export interface Wallet {
   added: number
   spent: number
   hasMore: boolean
-  entries: { id: string; prompt?: string; project?: string; inputTokens: number; outputTokens: number; kind: 'topup' | 'generation'; tokens: number; balanceAfter: number; createdAt: string }[]
+  entries: WalletEntry[]
 }
 
-export const getWallet = (before?: string) => request<Wallet>(before ? '/wallet?before=' + before : '/wallet')
+export interface WalletEntry {
+  id: string
+  prompt?: string
+  project?: string
+  inputTokens: number
+  outputTokens: number
+  kind: 'topup' | 'welcome' | 'generation'
+  tokens: number
+  balanceAfter: number
+  createdAt: string
+}
+
+/** All of it, only top-ups and welcome tokens, or only spending. */
+export type WalletHistory = '' | 'credits' | 'spending'
+
+export const getWallet = (before?: string, history: WalletHistory = '') => {
+  const query = new URLSearchParams()
+  if (before) query.set('before', before)
+  if (history) query.set('history', history)
+  return request<Wallet>(`/wallet${query.size ? '?' + query : ''}`)
+}
+/** Credits the user has not seen in the notifications yet, newest first. */
+export const listCredits = () => request<WalletEntry[]>('/wallet/credits')
+export const seeCredits = (upTo: string) => post<void>('/wallet/credits/seen', { upTo })
+export const entryTitle = (entry: WalletEntry) =>
+  entry.kind === 'topup' ? 'Top up' : entry.kind === 'welcome' ? 'Welcome tokens' : 'Generation'
 export const createPayment = () => post<{ url: string }>('/wallet/payments')
 
 export interface DaySpending {

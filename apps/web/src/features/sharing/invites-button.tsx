@@ -1,18 +1,20 @@
-import { useCallback, useState } from 'react'
-import { BellIcon } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { BellIcon, CoinsIcon } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
-import { acceptInvite, declineInvite, listInvites, type Invite } from '@/lib/api'
+import { onAccountEvent } from '@/lib/account-events'
+import { acceptInvite, declineInvite, entryTitle, listCredits, listInvites, seeCredits, type Invite, type WalletEntry } from '@/lib/api'
 import type { World } from '@/world/world'
 import { useAccessChange } from './use-access'
 import { Hint } from '@/components/hint'
 
-/** Notifications. So far there are only invites to projects. */
+/** Notifications: invites to projects and tokens added to the wallet. */
 export function InvitesButton({ world = null, className }: { world?: World | null; className?: string }) {
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const [invites, setInvites] = useState<Invite[]>([])
+  const [credits, setCredits] = useState<WalletEntry[]>([])
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
 
@@ -20,6 +22,15 @@ export function InvitesButton({ world = null, className }: { world?: World | nul
     listInvites().then(setInvites, (e: Error) => setError(e.message))
   }, [])
   useAccessChange(world, refresh)
+
+  const refreshCredits = useCallback(() => {
+    listCredits().then(setCredits, (e: Error) => setError(e.message))
+  }, [])
+  useEffect(() => {
+    refreshCredits()
+    return world ? world.subscribe('wallet', refreshCredits) : onAccountEvent('wallet', refreshCredits)
+  }, [world, refreshCredits])
+  const count = invites.length + credits.length
 
   const answer = async (invite: Invite, accept: boolean) => {
     setPending(true)
@@ -46,18 +57,21 @@ export function InvitesButton({ world = null, className }: { world?: World | nul
         setOpen(next)
         setError(null)
         if (next) refresh() // some may have expired
+        // Credits are news once: they stay in the open menu and are gone after it closes.
+        if (next && credits.length) seeCredits(credits[0].id).catch((e: Error) => setError(e.message))
+        if (!next) setCredits([])
       }}
     >
       <Hint text="Notifications">
         <PopoverTrigger asChild>
           <Button
             variant="outline" size="icon" className={`relative ${className ?? ''}`}
-            aria-label={invites.length ? `Notifications: ${invites.length} new` : 'Notifications'}
+            aria-label={count ? `Notifications: ${count} new` : 'Notifications'}
           >
             <BellIcon />
-            {invites.length > 0 && (
+            {count > 0 && (
               <span className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-destructive px-1 text-[10px] font-medium text-white tabular-nums">
-                {invites.length}
+                {count}
               </span>
             )}
           </Button>
@@ -65,7 +79,22 @@ export function InvitesButton({ world = null, className }: { world?: World | nul
       </Hint>
       <PopoverContent align="end">
         <PopoverTitle>Notifications</PopoverTitle>
-        {!invites.length && !error && <p className="text-xs text-muted-foreground">Nothing new.</p>}
+        {!count && !error && <p className="text-xs text-muted-foreground">Nothing new.</p>}
+        {credits.map((credit) => (
+          <div key={credit.id} className="flex items-start gap-2 border-t pt-2.5">
+            <CoinsIcon className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <div className="grid gap-1">
+              <p>
+                {credit.kind === 'welcome' ? 'Welcome! You got ' : `${entryTitle(credit)}: `}
+                <strong className="font-medium tabular-nums">{credit.tokens.toLocaleString('en')} tokens</strong>
+                {credit.kind === 'welcome' ? ' to try AI builds.' : ' added.'}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {new Date(credit.createdAt).toLocaleString('en')} · balance {credit.balanceAfter.toLocaleString('en')}
+              </p>
+            </div>
+          </div>
+        ))}
         {invites.map((invite) => (
           <div key={invite.id} className="grid gap-2 border-t pt-2.5">
             <p className="break-words">

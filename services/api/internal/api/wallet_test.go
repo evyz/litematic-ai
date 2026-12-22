@@ -231,7 +231,7 @@ and reserved<=balance from users u where id=$1`, u.ID).Scan(&ok)
 	if len(first.Entries) != 50 || !first.HasMore || first.Added != 30051 || first.Spent != 30000-balance+12000 {
 		t.Fatal("incorrect totals or page size")
 	}
-	second, err := s.WalletPage(ctx, u.ID, first.Entries[49].ID)
+	second, err := s.WalletPage(ctx, u.ID, first.Entries[49].ID, store.HistoryAll)
 	must(err)
 	entry := second.Entries[1]
 	if entry.Prompt != "tree" || entry.Project != "test" || entry.InputTokens+entry.OutputTokens != 15010 || entry.Tokens != -12000 || entry.BalanceAfter != balance-12000 {
@@ -240,7 +240,7 @@ and reserved<=balance from users u where id=$1`, u.ID).Scan(&ok)
 	otherSession, err := s.SessionByToken(ctx, other)
 	must(err)
 	otherUser := otherSession.User
-	private, err := s.WalletPage(ctx, otherUser.ID, first.Entries[49].ID)
+	private, err := s.WalletPage(ctx, otherUser.ID, first.Entries[49].ID, store.HistoryAll)
 	must(err)
 	if len(private.Entries) != 0 || private.Added != 0 || private.Spent != 0 {
 		t.Fatal("history leaked")
@@ -261,4 +261,95 @@ and reserved<=balance from users u where id=$1`, u.ID).Scan(&ok)
 	}
 	t.Log("daily spending matches charges across all pages and excludes top-ups")
 	t.Log("history pagination, prompt, usage, balance, totals and isolation passed")
+}
+
+func TestWelcomeTokensPostgres(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, db := testStore(t, ctx)
+	s.WelcomeTokens = 10000
+	keycloakID := uuid.NewString()
+	token, err := s.CreateSession(ctx, keycloakID, "welcome", "")
+	must(err)
+	// A second login and a second grant change nothing.
+	_, err = s.CreateSession(ctx, keycloakID, "welcome", "")
+	must(err)
+	session, err := s.SessionByToken(ctx, token)
+	must(err)
+	u := session.User
+	must(s.GrantWelcome(ctx, u.ID, 10000))
+	w, err := s.Wallet(ctx, u.ID)
+	must(err)
+	if w.Balance != 10000 || w.Added != 10000 || len(w.Entries) != 1 || w.Entries[0].Kind != "welcome" || w.Entries[0].BalanceAfter != 10000 {
+		t.Fatalf("welcome tokens: %+v", w)
+	}
+
+	t.Setenv("PAYMENTS_MOCK", "false")
+	handler := New(ctx, s, queue.New(s, ""), keycloak.New("", ""), noRedis(t))
+	call := func(method, path, body string, want int) string {
+		t.Helper()
+		r := httptest.NewRequest(method, "/api/"+path, strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, r)
+		if rec.Code != want {
+			t.Fatalf("%s %s got %d want %d: %s", method, path, rec.Code, want, rec.Body.String())
+		}
+		return rec.Body.String()
+	}
+	var credits []store.Entry
+	must(json.Unmarshal([]byte(call("GET", "wallet/credits", "", 200)), &credits))
+	if len(credits) != 1 || credits[0].Kind != "welcome" || credits[0].Tokens != 10000 {
+		t.Fatalf("credits: %+v", credits)
+	}
+
+	// A charge is spending history, not a notification.
+	var project, chat, generation string
+	must(db.QueryRow("insert into maps(user_id,name,data_version,palette) values ($1,'p',1,'[]') returning id", u.ID).Scan(&project))
+	must(db.QueryRow("insert into chats(user_id,map_id,title) values ($1,$2,'tree') returning id", u.ID, project).Scan(&chat))
+	must(db.QueryRow("insert into generations(chat_id,prompt,status) values ($1,'tree','done') returning id", chat).Scan(&generation))
+	_, err = db.Exec("insert into wallet_entries(user_id,kind,tokens,balance_after,generation_id) values ($1,'generation',-100,9900,$2)", u.ID, generation)
+	must(err)
+	_, err = db.Exec("update users set balance=9900 where id=$1", u.ID)
+	must(err)
+	page := func(history string) []store.Entry {
+		t.Helper()
+		var w store.Wallet
+		must(json.Unmarshal([]byte(call("GET", "wallet?history="+history, "", 200)), &w))
+		return w.Entries
+	}
+	if got := page("credits"); len(got) != 1 || got[0].Kind != "welcome" {
+		t.Fatalf("credits history: %+v", got)
+	}
+	if got := page("spending"); len(got) != 1 || got[0].Kind != "generation" || got[0].Prompt != "tree" {
+		t.Fatalf("spending history: %+v", got)
+	}
+	if got := page(""); len(got) != 2 {
+		t.Fatalf("whole history: %+v", got)
+	}
+	call("GET", "wallet?history=other", "", 400)
+	must(json.Unmarshal([]byte(call("GET", "wallet/credits", "", 200)), &credits))
+	if len(credits) != 1 {
+		t.Fatalf("a charge became a notification: %+v", credits)
+	}
+
+	// Seen credits are gone, a number past the last entry does not hide future ones.
+	call("POST", "wallet/credits/seen", `{"upTo":"999999999"}`, 204)
+	must(json.Unmarshal([]byte(call("GET", "wallet/credits", "", 200)), &credits))
+	if len(credits) != 0 {
+		t.Fatalf("seen credits: %+v", credits)
+	}
+	var seen int64
+	must(db.QueryRow("select credits_seen from users where id=$1", u.ID).Scan(&seen))
+	var last int64
+	must(db.QueryRow("select max(id) from wallet_entries where user_id=$1", u.ID).Scan(&last))
+	if seen != last {
+		t.Fatalf("credits_seen %d, last entry %d", seen, last)
+	}
 }

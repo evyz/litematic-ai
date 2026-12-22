@@ -72,6 +72,8 @@ type MapVersion struct {
 type Store struct {
 	db       *gorm.DB
 	OnWallet func(int64)
+	// Every account gets them once, at login. 0 turns them off.
+	WelcomeTokens int64
 }
 
 // Open connects to the database and applies migrations.
