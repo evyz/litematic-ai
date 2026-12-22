@@ -86,7 +86,7 @@ export function TexturePacksDialog({ children }: { children: ReactNode }) {
         </DialogHeader>
         <div className="-mx-2 grid content-start gap-1 overflow-y-auto px-2">
           <Row
-            name="Built-in" details="Generated textures" chosen={!current}
+            name="Built-in" details="Pixel Perfection CE, 16x" chosen={!current}
             busy={busy === 'built-in'} disabled={busy !== null} onChoose={() => void choose(null)}
           />
           {foreign && (
@@ -145,6 +145,16 @@ export function TexturePacksDialog({ children }: { children: ReactNode }) {
           {!packs && !error && <p className="px-2 text-sm text-muted-foreground">Loading…</p>}
         </div>
         <div className="grid gap-2">
+          <p className="text-xs text-muted-foreground">
+            Built-in textures:{' '}
+            <a href="https://github.com/Athemis/PixelPerfectionCE" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">
+              Pixel Perfection CE
+            </a>{' '}
+            by XSSheep and the community,{' '}
+            <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">
+              CC BY-SA 4.0
+            </a>. Newer blocks get generated textures.
+          </p>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <input
             ref={input} type="file" accept=".zip,.jar" hidden

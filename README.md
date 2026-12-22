@@ -39,9 +39,10 @@ docker compose up -d --build --wait
 `make down` stops everything and keeps the data, `make test` runs the tests, `make web` starts
 the client with hot reload on http://localhost:5173.
 
-Blocks use generated textures. In the viewer settings, **Texture pack** uploads a Minecraft resource pack (`.zip`) or
-the game itself (the `.jar` from `versions/<version>/` of the game folder) and chooses it. A pack can be published
-to the **Textures** tab of the community, where others use it. Missing textures come from
+Blocks use the textures of [Pixel Perfection CE](https://github.com/Athemis/PixelPerfectionCE) (CC BY-SA 4.0),
+blocks newer than Minecraft 1.16 get generated ones. In the viewer settings, **Texture pack** uploads a Minecraft
+resource pack (`.zip`) or the game itself (the `.jar` from `versions/<version>/` of the game folder) and chooses it.
+A pack can be published to the **Textures** tab of the community, where others use it. Missing textures come from
 [apps/web/assets](apps/web/assets/README.md), then from the generated ones.
 
 ## Performance
