@@ -180,7 +180,7 @@ sequenceDiagram
     loop up to three attempts
         A->>O: prompt, schema and examples, up to three matching saved builds
         O-->>A: plan in JSON
-        Note over A: checked against the schema, then built with the code of the API (plan-blocks):<br/>floating parts and build errors go back to the model
+        Note over A: checked against the schema, then built with the code of the API (plan-blocks):<br/>parts up to 3 blocks too high are lowered,<br/>other floating parts and build errors go back to the model
     end
     A->>R: generation.results
     R->>G: plan

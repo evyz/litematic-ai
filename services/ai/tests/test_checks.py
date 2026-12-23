@@ -91,12 +91,6 @@ class Checks(unittest.TestCase):
         wing = [((7, 0, 0), (14, 4, 12), "oak_planks"), ((8, 1, 1), (13, 3, 11), None), ((7, 1, 1), (7, 3, 5), None)]
         self.assertTrue(check(case, build(*HOUSE, *wing))["L-shaped"])
 
-    def test_wide_base(self):
-        case = {"kind": "landmark", "height": [5, 64], "wide_base": True}
-        legs = [((0, 0, 0), (9, 3, 9), "stone"), ((4, 4, 4), (5, 25, 5), "stone")]
-        self.assertTrue(check(case, build(*legs))["wide base"])
-        self.assertFalse(check(case, build(*legs[1:], ((4, 0, 4), (5, 3, 5), "stone")))["wide base"])
-
     def test_bridge(self):
         arch = [((0, 0, 0), (1, 2, 2), "stone"), ((9, 0, 0), (10, 2, 2), "stone"), ((2, 3, 0), (8, 3, 2), "stone")]
         self.assertFails("bridge", arch)

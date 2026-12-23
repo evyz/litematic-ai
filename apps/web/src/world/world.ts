@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { CameraPose } from '@/lib/saved-cameras'
 import { blockIndex, chunkKey, fogRange, shouldKeep, type Chunk, type Columns } from './chunks'
 import { Events, type Attention } from './events'
+import { FrameMeter, type FrameStats } from './frame-meter'
 import { Ghost, type BuildPreview } from './ghost'
 import { KeyboardAdapter } from './input/keyboard'
 import { PointerAdapter } from './input/pointer'
@@ -30,8 +31,9 @@ export interface WorldSettings {
   fog: boolean
 }
 
-export interface DebugInfo {
-  fps: number
+export interface DebugInfo extends FrameStats {
+  /** Size of the picture in real pixels. */
+  canvas: [number, number]
   position: [number, number, number]
   chunk: [number, number, number]
   facing: string
@@ -101,7 +103,7 @@ export class World {
   private yaw = 0
   private pitch = 0
   private lastFrame = 0
-  private fps = { value: 0, frames: 0, since: 0 }
+  private readonly meter: FrameMeter
   private lastPosition = ''
   private lastReport = { time: 0, pose: '' }
   private lastShown: { time: number; pose: CameraPose | null } = { time: 0, pose: null }
@@ -120,6 +122,7 @@ export class World {
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+    this.meter = new FrameMeter(this.renderer.getContext() as WebGL2RenderingContext)
     const canvas = this.renderer.domElement
     canvas.className = 'block size-full touch-none'
     container.append(canvas)
@@ -274,7 +277,8 @@ export class World {
     const yaw = THREE.MathUtils.euclideanModulo(Math.round(THREE.MathUtils.radToDeg(-this.yaw)), 360)
     const { render, memory } = this.renderer.info
     return {
-      fps: this.fps.value,
+      ...this.meter.read(),
+      canvas: [this.renderer.domElement.width, this.renderer.domElement.height],
       position: [x, y, z],
       chunk: [Math.floor(x / 16), Math.floor(y / 16), Math.floor(z / 16)],
       facing: ['north', 'east', 'south', 'west'][turns]!,
@@ -292,6 +296,7 @@ export class World {
     this.stopPackListener()
     this.reportCamera()
     this.renderer.setAnimationLoop(null)
+    this.meter.dispose()
     this.socket.close()
     this.worker.terminate()
     this.keyboard.destroy()
@@ -450,7 +455,7 @@ export class World {
     // After a pause, such as a hidden tab, the camera must not jump.
     const delta = Math.min((time - this.lastFrame) / 1000, 0.1)
     this.lastFrame = time
-    this.countFrame(time)
+    this.meter.begin()
     this.people.animate(delta, this.camera.position)
     this.moveCamera(delta)
     this.showPose(time)
@@ -460,13 +465,7 @@ export class World {
     }
     this.updateTarget()
     if (this.materials) this.renderer.render(this.scene, this.camera)
-  }
-
-  private countFrame(time: number) {
-    this.fps.frames++
-    const elapsed = time - this.fps.since
-    if (elapsed < 500) return
-    this.fps = { value: Math.round((this.fps.frames * 1000) / elapsed), frames: 0, since: time }
+    this.meter.end()
   }
 
   private moveCamera(delta: number) {

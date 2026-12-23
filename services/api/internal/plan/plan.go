@@ -142,6 +142,7 @@ func Build(p Plan) (*Blueprint, error) {
 	if len(b.blocks) == 0 {
 		return nil, errors.New("the plan has no blocks")
 	}
+	b.settle()
 	b.connect()
 	return b.finish(), nil
 }

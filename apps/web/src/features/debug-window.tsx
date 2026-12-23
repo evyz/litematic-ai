@@ -13,7 +13,11 @@ export function DebugWindow({ world }: { world: World }) {
 
   if (!info) return null
   const rows: [string, string][] = [
-    ['FPS', String(info.fps)],
+    ['FPS', String(Math.round(info.fps))],
+    ['1% low', String(Math.round(info.low))],
+    ['CPU', `${info.cpu.toFixed(1)} ms`],
+    ['GPU', info.gpu === null ? 'n/a' : `${info.gpu.toFixed(1)} ms`],
+    ['Canvas', info.canvas.join(' × ')],
     ['Position', info.position.map((v) => v.toFixed(1)).join(' ')],
     ['Chunk', info.chunk.join(' ')],
     ['Facing', `${info.facing} (${info.yaw}° / ${info.pitch}°)`],

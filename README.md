@@ -31,8 +31,9 @@ flowchart LR
 
 **The model writes a plan, not blocks.** A small house is hundreds of blocks with exact coordinates and states, too many
 tokens and too many chances to be wrong. So the model fills a short JSON [plan](contracts/plan.schema.json): "a house 9 by
-7, two floors, spruce roof". Go code turns it into blocks and takes care of stairs, windows and doors. The AI service builds every
-plan before it answers, and if something floats in the air, it tells the model which part it is and asks again.
+7, two floors, spruce roof". Go code turns it into blocks and takes care of stairs, windows and doors. The model often misses
+by a block or two, so Go lowers parts that hang a little above the rest. The AI service builds every plan before it
+answers, and if something still floats in the air, it tells the model which part it is and asks again.
 
 **A queue that can be reordered.** RabbitMQ gives messages away in the order they came, but users want to move an urgent
 request up. The queue is therefore a table in Postgres, and RabbitMQ gets the next request only when the model is
@@ -190,18 +191,21 @@ Builds that passed all checks, qwen3.5:9b:
 |---|---|---|
 | Before tuning the prompt and the temperature, December 2026 | 33 of 40 (83%) | 60 of 80 (75%) |
 | After it | 37 of 40 (93%) | 62 of 80 (78%) |
-| Now, with checks before the answer and the library of builds | 24 of 26 (92%) | 35 of 40 (88%) |
+| With checks before the answer and the library of builds | 24 of 26 (92%) | 35 of 40 (88%) |
+| Now, Go also lowers parts that hang a little | 50 of 52 (96%) | 72 of 80 (90%) |
 
-`dev` grew by 10 points and `control` only by 3: without the second set the tuning would look better than it was.
-The last row has fewer runs and three new `dev` requests, so compare it with the others only roughly. It fails on the Eiffel
-tower, a wizard tower, a well and a yard with a fountain. A cloud model was not measured yet.
+`dev` grew by 10 points from the tuning and `control` only by 3: without the second set it would look better than it was.
+`control` has had the same 20 requests all the time, so compare its rows. `dev` has changed: it got three requests for the
+library, and in the last row a lighthouse replaced the Eiffel tower, which the model almost never got right. The step from 88% to
+90% is within luck. What still fails is the height of a wizard tower and the water in a well and in a yard with a fountain.
+A cloud model was not measured yet.
 
 ### Generation log
 
 The AI service checks every plan by building its blocks with the API code. Floating parts and plans that cannot be
-built go back to the model, up to three attempts. Every answer is logged with its time, tokens and the reason it was
-rejected. `make generations` shows the last 20 generations and the rejected answers, `make generations ARGS=50` more
-of them, and `make generations ARGS=3f2a` one generation by the start of its id, with every answer and the plan.
+built go back to the model, up to three attempts. Parts that hang up to three blocks too high never get there: Go lowers
+them. Every answer is logged with its time, tokens and the reason it was rejected. `make generations` shows the last 20
+generations and the rejected answers, `make generations ARGS=50` more of them, and `make generations ARGS=3f2a` one generation by the start of its id, with every answer and the plan.
 
 Authors rate finished builds in the chat. `make generations ARGS=rated` writes the rated requests to
 `services/ai/evals/rated.json` (not in git, these are prompts of users), and `make evals ARGS="--only rated"` runs

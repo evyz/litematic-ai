@@ -32,8 +32,8 @@ def fake_model(*answers, requests=None, context=100_000):
 EXAMPLE = EXAMPLES[0]["plan"]
 GOOD = json.dumps(EXAMPLE)
 BOX = {"type": "box", "from": [0, 0, 0], "to": [4, 0, 4], "hollow": False, "block": "stone"}
-# A lamp above the slab touches nothing: the plan builds, but it floats.
-FLOATING = {"name": "slab", "parts": [BOX, BOX | {"from": [2, 3, 2], "to": [2, 3, 2], "block": "glowstone"}]}
+# A lamp high above the slab touches nothing: the plan builds, but it floats.
+FLOATING = {"name": "slab", "parts": [BOX, BOX | {"from": [2, 9, 2], "to": [2, 9, 2], "block": "glowstone"}]}
 NO_BLOCKS = {"name": "nothing", "parts": [BOX | {"block": "air"}]}
 
 
@@ -112,7 +112,7 @@ class Generate(unittest.IsolatedAsyncioTestCase):
         requests = []
         result = await generate(fake_model(json.dumps(FLOATING), GOOD, requests=requests), "slab", None)
         self.assertEqual((result.plan, result.error, result.attempts), (EXAMPLE, "", 2))
-        self.assertIn("Part 2: 1 block at x 2..2, y 3..3, z 2..2 hang in the air.", requests[1]["messages"][-1]["content"])
+        self.assertIn("Part 2: 1 block at x 2..2, y 9..9, z 2..2 hang in the air.", requests[1]["messages"][-1]["content"])
 
     async def test_floating_plan_is_better_than_nothing(self):
         answers = [json.dumps(FLOATING), json.dumps(NO_BLOCKS), "oops"]

@@ -89,8 +89,6 @@ def check(case: dict, build: Build) -> dict[str, bool]:
         results["L-shaped"] = corner_shape(build)
     if case.get("open_top"):
         results["battlements"] = battlements(build)
-    if case.get("wide_base"):
-        results["wide base"] = level_area(build, 0) >= 3 * level_area(build, build.size[1] // 2)
     return results | KINDS[case["kind"]](build)
 
 

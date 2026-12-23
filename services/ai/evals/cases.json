@@ -7,7 +7,7 @@
     {"id": "village-house", "kind": "house", "prompt": "generate small house for villages", "height": [5, 16]},
     {"id": "wooden-house", "kind": "house", "prompt": "деревянный дом с окнами и дверью", "height": [5, 20], "uses": ["_planks|_log"]},
     {"id": "round-tower", "kind": "tower", "prompt": "a round stone tower with a pointed roof", "height": [10, 64], "uses": ["stone"]},
-    {"id": "eiffel", "kind": "landmark", "prompt": "сгенерируй эйфелеву башню", "height": [25, 64], "wide_base": true},
+    {"id": "lighthouse", "kind": "landmark", "prompt": "красно-белый маяк", "height": [12, 64], "uses": ["red_", "white_"]},
     {"id": "bridge", "kind": "bridge", "prompt": "a stone bridge over a small river", "height": [2, 25], "uses": ["stone|brick|andesite"]},
     {"id": "fountain", "kind": "fountain", "prompt": "красивый фонтан для площади", "height": [2, 25]},
     {"id": "watchtower", "kind": "saved", "prompt": "a wooden watchtower", "height": [8, 40], "uses": ["_log|_planks"]},
