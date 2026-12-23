@@ -2,16 +2,52 @@
 
 [![Tests](https://github.com/evyz/litematic-ai/actions/workflows/test.yml/badge.svg)](https://github.com/evyz/litematic-ai/actions/workflows/test.yml)
 
-A web editor for Minecraft builds (`.litematic`) with AI generation.
+Open a Minecraft build (`.litematic`) in the browser, edit it in 3D together with others, and ask an AI to build the rest.
 
-Work in progress: v0.6, the first version with AI. See the [plan](docs/plan.md) and the
-[diagrams](docs/architecture.md) of how the services work together (both in Russian).
+- **3D editor**: fly around, fill, replace, undo, versions, export back to `.litematic`.
+- **AI builds**: ask in a chat in any language, look at the preview, put it on the map, move and rotate it later.
+- **Together**: invites, cameras of other people, edits of everyone at once.
+- **Community**: publish builds and texture packs, copy builds of others.
+
+It is a pet project that runs on your machine with one command. There are no real payments.
+
+## How it works
+
+```mermaid
+flowchart LR
+    B["Browser<br/>React, Three.js"] <-->|"HTTP, WebSocket"| G["api<br/>Go"]
+    G <--> P[("Postgres<br/>builds, history, queue, wallet")]
+    G <-->|"requests, plans"| R["RabbitMQ"]
+    R <--> A["ai<br/>Python"]
+    A <-->|"OpenAI format"| M["Model<br/>Ollama or cloud"]
+    G --> K["Keycloak<br/>accounts"]
+    G <--> D[("Redis<br/>cameras")]
+    G --> S[("RustFS, S3<br/>texture packs")]
+```
+
+[docs/architecture.md](docs/architecture.md) has the details: login, chunk streaming, edits, moving builds, generation.
+
+## What was hard
+
+**The model writes a plan, not blocks.** A small house is hundreds of blocks with exact coordinates and states, too many
+tokens and too many chances to be wrong. So the model fills a short JSON [plan](contracts/plan.schema.json): "a house 9 by
+7, two floors, spruce roof". Go code turns it into blocks and takes care of stairs, windows and doors. The AI service builds every
+plan before it answers, and if something floats in the air, it tells the model which part it is and asks again.
+
+**A queue that can be reordered.** RabbitMQ gives messages away in the order they came, but users want to move an urgent
+request up. The queue is therefore a table in Postgres, and RabbitMQ gets the next request only when the model is
+free. A user can only swap their own requests, so nobody else has to wait longer.
+
+**Tokens are reserved, then charged.** Nobody knows the price of a generation in advance. A request reserves tokens, and
+the answer charges what was used and releases the rest. A cancel, a timeout and a late answer may come at the same moment, so
+they all go through one transaction that locks the wallet and changes the request only if it is not finished yet. The first
+one wins, the others do nothing. A test runs these races 100 times.
 
 ## Layout
 
 ```
 apps/web      Vite, React, Three.js: projects and the 3D viewer
-services/api  Go: HTTP API, .litematic import, chunk streaming
+services/api  Go: HTTP API, .litematic import and export, chunk streaming, plans to blocks
 services/keycloak  accounts: the realm that Keycloak imports at the first start
 services/payments  Go test checkout for local development
 services/ai   Python: asks the model for a build plan, evals
@@ -31,6 +67,7 @@ make up
 ```
 
 This creates missing `.env` files and starts everything. Open http://localhost:3000 and log in as `test` / `test`.
+Every account gets the project **Test world**, 50 by 50 blocks of grass, at its next login.
 The API is on `localhost:8080`, Postgres on `localhost:5433`, the RustFS console (S3 storage of texture packs) on
 http://127.0.0.1:9001/rustfs/console/. Without `make`:
 
@@ -144,6 +181,21 @@ make evals ARGS="--recheck"               # check the last builds again, without
 
 The checks find only clear mistakes, so rate the pictures too.
 
+There are two sets. `dev` is for work on the prompt and the parts. `control` shows the honest result: never change
+anything to fix one of its requests, or the number stops meaning anything.
+
+Builds that passed all checks, qwen3.5:9b:
+
+| | `dev` | `control` |
+|---|---|---|
+| Before tuning the prompt and the temperature, December 2026 | 33 of 40 (83%) | 60 of 80 (75%) |
+| After it | 37 of 40 (93%) | 62 of 80 (78%) |
+| Now, with checks before the answer and the library of builds | 24 of 26 (92%) | 35 of 40 (88%) |
+
+`dev` grew by 10 points and `control` only by 3: without the second set the tuning would look better than it was.
+The last row has fewer runs and three new `dev` requests, so compare it with the others only roughly. It fails on the Eiffel
+tower, a wizard tower, a well and a yard with a fountain. A cloud model was not measured yet.
+
 ### Generation log
 
 The AI service checks every plan by building its blocks with the API code. Floating parts and plans that cannot be
@@ -154,9 +206,6 @@ of them, and `make generations ARGS=3f2a` one generation by the start of its id,
 Authors rate finished builds in the chat. `make generations ARGS=rated` writes the rated requests to
 `services/ai/evals/rated.json` (not in git, these are prompts of users), and `make evals ARGS="--only rated"` runs
 them. They get only the common checks, so look at the pictures.
-
-There are two sets. `dev` is for work on the prompt and the parts. `control` shows the honest result: never change
-anything to fix one of its requests, or the number stops meaning anything.
 
 ## API
 
@@ -242,3 +291,10 @@ Stairs, slabs, logs and similar blocks keep their direction when replaced with t
 Every edit stores the changed sections before and after it. A new edit after an undo removes the undone ones.
 After an edit the WebSocket sends `palette`, the changed sections and `edited` to everyone who has the project open.
 `queue` means that the queue or a chat has changed.
+
+## License
+
+The code is under the [MIT License](LICENSE). The built-in textures are Pixel Perfection CE under
+[CC BY-SA 4.0](apps/web/assets/LICENSE.md). The maps in `mocks/` belong to their authors and are not covered by it.
+
+This is not an official Minecraft product. It is not approved by or associated with Mojang or Microsoft.

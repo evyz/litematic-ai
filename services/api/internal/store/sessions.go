@@ -51,8 +51,14 @@ func (s *Store) CreateSession(ctx context.Context, keycloakID, name, refreshToke
 	if err != nil {
 		return "", err
 	}
-	// At login, so accounts made before welcome tokens get them too.
-	return token, s.GrantWelcome(ctx, user.ID, s.WelcomeTokens)
+	// At login, so accounts made before these gifts get them too.
+	if err := s.GrantWelcome(ctx, user.ID, s.WelcomeTokens); err != nil {
+		return "", err
+	}
+	if s.TestWorld {
+		err = s.addTestWorld(ctx, user.ID)
+	}
+	return token, err
 }
 
 // saveUser creates the user of a Keycloak account, or updates the name: an admin may have changed it.

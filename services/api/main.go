@@ -34,6 +34,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	db.TestWorld = true
 	db.WelcomeTokens = 10000
 	if value := os.Getenv("WELCOME_TOKENS"); value != "" {
 		if db.WelcomeTokens, err = strconv.ParseInt(value, 10, 64); err != nil || db.WelcomeTokens < 0 {

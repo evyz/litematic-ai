@@ -1,298 +1,303 @@
-# Как всё устроено
+# How it works
 
-Схемы показывают то, что работает сейчас. Запланированное отмечено отдельно.
+The diagrams show what works now.
 
-## Кто к кому обращается
+## Who talks to whom
 
 ```mermaid
 flowchart TB
-    B["Браузер<br/>React, Three.js, Web Worker"]
+    B["Browser<br/>React, Three.js, Web Worker"]
     N["web<br/>nginx, :3000"]
     G["api<br/>Go, :8080"]
-    K["keycloak<br/>аккаунты и пароли, :8085"]
-    P[("postgres<br/>проекты, история, очередь, кошелёк")]
+    K["keycloak<br/>accounts and passwords, :8085"]
+    P[("postgres<br/>projects, history, queue, wallet")]
     R["rabbitmq"]
     A["ai<br/>Python"]
-    O["Ollama<br/>модель, на Windows или в Docker"]
-    M["payments<br/>тестовая оплата, :8090"]
-    D[("redis<br/>кто в проекте, камеры, лимит приглашений")]
-    S[("rustfs<br/>S3: текстурпаки, :9000")]
+    O["Ollama<br/>the model, on the machine or in Docker"]
+    M["payments<br/>test checkout, :8090"]
+    D[("redis<br/>who is in a project, cameras, invite limit")]
+    S[("rustfs<br/>S3: texture packs, :9000")]
 
-    B -->|"HTTP: страница, /api"| N
+    B -->|"HTTP: page, /api"| N
     B <-->|"WebSocket /ws"| N
-    N -->|"проксирует /api и /ws"| G
-    G -->|"HTTP: пароль, регистрация, проверка сессий"| K
+    N -->|"proxies /api and /ws"| G
+    G -->|"HTTP: password, sign-up, session checks"| K
     G -->|"SQL"| P
-    K -->|"SQL, своя база keycloak"| P
-    G -->|"AMQP: запрос, отмена"| R
-    R -->|"AMQP: ответ модели"| G
-    R -->|"AMQP: запрос, отмена"| A
-    A -->|"AMQP: ответ модели"| R
-    A -->|"HTTP, формат OpenAI"| O
-    B -->|"открывает страницу оплаты"| M
-    M -->|"HTTP webhook с подписью HMAC"| G
+    K -->|"SQL, its own database keycloak"| P
+    G -->|"AMQP: request, cancel"| R
+    R -->|"AMQP: answer of the model"| G
+    R -->|"AMQP: request, cancel"| A
+    A -->|"AMQP: answer of the model"| R
+    A -->|"HTTP, OpenAI format"| O
+    B -->|"opens the checkout page"| M
+    M -->|"HTTP webhook signed with HMAC"| G
     G -->|"RESP, pub/sub"| D
-    G -->|"S3: картинки паков"| S
+    G -->|"S3: pictures of packs"| S
 ```
 
-| Кто | К кому | Как | Зачем |
+| Who | To whom | How | Why |
 |---|---|---|---|
-| Браузер | web (nginx) | HTTP, WebSocket | Страница, API, живые обновления |
-| web | api | HTTP, WebSocket | Один адрес для всего, поэтому не нужен CORS |
-| api | keycloak | HTTP | Проверить пароль, создать аккаунт, раз в 30 секунд сверить сессии |
-| api | postgres | SQL | Все данные |
-| api | redis | RESP | Кто в проекте и где его камера, лимит приглашений: 20 в минуту. Без Redis карта и правки работают, нет только аватарок и лимита |
-| api | rabbitmq | AMQP | Отдать работу модели, получить ответ |
-| api | rustfs | S3 | Картинки текстурпаков: `packs/<id>/textures/<namespace>/<name>.png` и `packs/<id>/pack.png`. Браузер получает их через API с вечным кешем, пак после загрузки не меняется |
-| ai | rabbitmq | AMQP | Взять запрос, вернуть план постройки |
-| ai | Ollama | HTTP | Спросить модель |
-| payments | api | HTTP | Сообщить об оплате |
+| Browser | web (nginx) | HTTP, WebSocket | The page, the API, live updates |
+| web | api | HTTP, WebSocket | One address for everything, so CORS is not needed |
+| api | keycloak | HTTP | Check a password, create an account, compare sessions every 30 seconds |
+| api | postgres | SQL | All data |
+| api | redis | RESP | Who is in a project and where their camera is, the limit of 20 invites a minute. Without Redis the map and edits work, only the avatars and the limit are gone |
+| api | rabbitmq | AMQP | Give work to the model, get the answer |
+| api | rustfs | S3 | Pictures of texture packs: `packs/<id>/textures/<namespace>/<name>.png` and `packs/<id>/pack.png`. The browser gets them through the API and caches them forever, a pack does not change after the upload |
+| ai | rabbitmq | AMQP | Take a request, return a build plan |
+| ai | Ollama | HTTP | Ask the model |
+| payments | api | HTTP | Report a payment |
 
-Браузер не обращается напрямую к Keycloak, Postgres, RabbitMQ и модели. `ai` не знает о базе и пользователях:
-получает текст и лимит токенов, возвращает план.
+The browser never talks to Keycloak, Postgres, RabbitMQ or the model directly. `ai` knows nothing about the database
+and users: it gets a text and a token limit and returns a plan.
 
-## Вход
+## Login
 
 ```mermaid
 sequenceDiagram
-    participant B as Браузер
+    participant B as Browser
     participant G as api
     participant K as keycloak
     participant P as postgres
-    B->>G: POST /api/auth/login, имя и пароль
-    G->>K: проверить пароль
-    K-->>G: id пользователя, имя, refresh-токен
-    G->>P: создать пользователя, если его нет, и сессию
-    G-->>B: токен нашей сессии
-    Note over B: localStorage, уходит с каждым запросом
-    loop раз в 30 секунд
-        G->>K: обновить refresh-токены всех сессий
-        K-->>G: отказ: бан, удаление или выход
-        G->>P: удалить сессию, отменить запросы забаненного
-        G-->>B: закрыть WebSocket
+    B->>G: POST /api/auth/login, name and password
+    G->>K: check the password
+    K-->>G: user id, name, refresh token
+    G->>P: create the user if there is none, and a session
+    Note over G,P: once per account: welcome tokens and the project Test world
+    G-->>B: token of our session
+    Note over B: localStorage, sent with every request
+    loop every 30 seconds
+        G->>K: refresh the tokens of all sessions
+        K-->>G: refused: banned, deleted or signed out
+        G->>P: delete the session, cancel requests of a banned user
+        G-->>B: close the WebSocket
     end
 ```
 
-В базе лежит только хеш токена сессии. Refresh-токен без секрета клиента бесполезен.
+The database has only a hash of the session token. A refresh token is useless without the client secret.
 
-## Открыли проект
+## Opening a project
 
 ```mermaid
 sequenceDiagram
-    participant B as Браузер
+    participant B as Browser
     participant G as api
     participant P as postgres
     B->>G: GET /api/maps/{id}
-    G->>P: есть ли доступ (map_access), палитра, границы
-    G-->>B: палитра и список колонок
-    B->>G: WebSocket: auth с токеном
-    B->>G: WebSocket: camera.chunk, чанк камеры и радиус
-    loop колонки от ближних к дальним
-        G->>P: секции колонки
-        G-->>B: секция 16×16×16, двоичный кадр
+    G->>P: is there access (map_access), palette, bounds
+    G-->>B: palette and list of columns
+    B->>G: WebSocket: auth with the token
+    B->>G: WebSocket: camera.chunk, chunk of the camera and radius
+    loop columns from near to far
+        G->>P: sections of the column
+        G-->>B: section 16×16×16, binary frame
     end
-    Note over B: Web Worker собирает меши, Three.js рисует
+    Note over B: a Web Worker builds meshes, Three.js draws
 ```
 
-Новое сообщение приходит, только когда камера перешла в другой чанк. Недогруженное для старого места отменяется.
+A new message is sent only when the camera enters another chunk. What was not loaded yet for the old place is canceled.
 
-Соседние одинаковые грани внутри секции мешер объединяет в прямоугольники, текстура на них повторяется
-(`mesher/mesh.ts`). Объединяются только грани во весь блок с одной текстурой и яркостью, остальные идут как есть.
-Границу секции грань не пересекает, поэтому правка блока пересобирает только его секцию и соседей.
+The mesher joins equal neighbouring faces inside a section into rectangles, the texture repeats on them
+(`mesher/mesh.ts`). Only faces of a full block with the same texture and brightness are joined, others stay as they are.
+A face never crosses the border of a section, so an edit of a block rebuilds only its section and the neighbours.
 
-Туман считается в шейдере по горизонтальному расстоянию от камеры и полностью закрывает всё до ближайшего края
-загруженных чанков (`fogRange` в `chunks.ts`). Высота не учитывается: чанки грузятся колонками.
+Fog is computed in the shader from the horizontal distance to the camera and fully covers everything before the nearest
+edge of the loaded chunks (`fogRange` in `chunks.ts`). Height does not count: chunks are loaded in columns.
 
-## Правка
+## An edit
 
 ```mermaid
 sequenceDiagram
-    participant A as Автор
+    participant A as Author
     participant G as api
     participant P as postgres
-    participant O as Остальные в проекте
-    A->>G: POST /api/maps/{id}/edits, команда: залить от A до B
-    G->>P: begin, заблокировать строку карты
-    Note over G,P: вторая правка этой карты ждёт здесь
-    G->>P: прочитать секции, посчитать новые
-    G->>P: секции, запись истории, до и после, revision + 1
+    participant O as Others in the project
+    A->>G: POST /api/maps/{id}/edits, command: fill from A to B
+    G->>P: begin, lock the row of the map
+    Note over G,P: a second edit of this map waits here
+    G->>P: read the sections, compute new ones
+    G->>P: sections, history before and after, revision + 1
     G->>P: commit
-    par всем, у кого открыта карта
-        G-->>A: WebSocket: изменённые секции, edited
-        G-->>O: WebSocket: изменённые секции, edited
+    par everyone who has the map open
+        G-->>A: WebSocket: changed sections, edited
+        G-->>O: WebSocket: changed sections, edited
     end
-    G-->>A: сколько блоков изменилось
+    G-->>A: how many blocks have changed
 ```
 
-- Сначала база, потом рассылка: никто не увидит того, что не сохранилось.
-- Шлём не команду, а готовые секции, прочитанные заново. Порядок доставки не важен.
-- Если двое меняют один блок, побеждает последний, в истории остаются обе правки.
+- The database first, then the others: nobody sees what was not saved.
+- Ready sections are sent, read again, and not the command. The order of delivery does not matter.
+- If two people change one block, the last one wins, and the history keeps both edits.
 
-**Отмена.** Браузер присылает `revision`, которую видел. Если карту успели изменить, сервер отвечает 409, а браузер
-обновляет историю. Сравнивать номер правки мало: после отмены номера используются заново.
+**Undo.** The browser sends the `revision` it has seen. If the map has changed since then, the server answers 409 and the
+browser updates the history. Comparing the number of the edit is not enough: numbers are used again after an undo.
 
-## Поставленные постройки
+## Placed builds
 
-Место на карте это стопка: земля, на ней постройки, выше та, что поставлена или передвинута позже. `map_chunks` хранит
-только верх стопки, поэтому отрисовка, замена и экспорт о постройках не знают. Группа в `map_groups` помнит свои блоки,
-землю под каждым и содержимое сундуков, которые она накрыла.
+A place on the map is a stack: the ground, builds on it, the higher one was placed or moved later. `map_chunks` keeps
+only the top of the stack, so drawing, replacing and exporting know nothing about builds. A group in `map_groups`
+remembers its blocks, the ground under each of them and the contents of the chests it has covered.
 
-- **Перенос и поворот.** Старое место восстанавливается, новое запоминается. Это одна правка и одна отмена.
-- **Правка блока постройки** остаётся с ней, даже если это удаление. Блок рядом или внутри относится к земле.
-- **Разгруппировать.** Блоки становятся землёй, карта выглядит так же. У постройки, которая была ниже, закрытые ими
-  блоки пропадают: их места больше нет.
-- **Отмена.** Строка `map_groups` это состояние группы после правки с таким номером, текущая та, что последняя до
-  `maps.edit_number`. Отмена меняет только этот номер.
-- **Двое тащат одну постройку.** `placement` меняется при каждом переносе. Кто отпустил вторым, получает 409.
+- **Moving and rotating.** The old place is restored, the new one is remembered. It is one edit and one undo.
+- **An edit of a block of a build** stays with it, even a deletion. A block next to it or inside belongs to the ground.
+- **Ungrouping.** The blocks become ground, the map looks the same. A build that was lower loses the blocks covered by
+  them: their place is gone.
+- **Undo.** A row of `map_groups` is the state of a group after the edit with this number, the current one is the last
+  before `maps.edit_number`. An undo changes only this number.
+- **Two people drag one build.** `placement` changes with every move. Who lets go second gets 409.
 
-## Публикации
+## Publications
 
-Владелец публикует версию проекта. Публикация хранит свою копию файла (`publications`, миграция 00012), поэтому не
-меняется вместе с проектом и остаётся, если проект удалили. Права на сам проект она никому не даёт.
+The owner publishes a version of a project. A publication has its own copy of the file (`publications`, migration 00012),
+so it does not change with the project and stays if the project is deleted. It gives nobody access to the project.
 
-- Просмотр идёт без WebSocket: `/world` отдаёт палитру и все секции сразу, в том же формате кадров. Правок там нет
-  совсем, поэтому отдельные права «только чтение» не нужны. Карта из 875 секций весит 200 КБ после gzip.
-- В браузере это тот же `World`, но вместо `ChunkSocket` секции отдаёт `LoadedChunks` (`world/published.ts`). До 2000
-  секций постройка видна целиком, без дальности прорисовки и тумана. Больше: вокруг камеры, как в проекте.
-- Картинку снимает браузер автора с текущего вида, поэтому на ней могут быть правки новее самой версии.
-- Копия это обычный новый проект из того же файла. `maps.copied_from` помнит, откуда он.
-- Снятая с публикации теряет файл и картинку, но строка остаётся: копии показывают, чья была постройка.
+- It is viewed without a WebSocket: `/world` returns the palette and all sections at once, in the same frame format. There
+  are no edits at all, so no separate read-only access is needed. A map of 875 sections takes 200 KB after gzip.
+- In the browser it is the same `World`, but sections come from `LoadedChunks` (`world/published.ts`) and not from
+  `ChunkSocket`. A build of up to 2000 sections is shown whole, without render distance and fog. A larger one is shown
+  around the camera, as in a project.
+- The browser of the author takes the picture from the current view, so it may have edits newer than the version.
+- A copy is an ordinary new project from the same file. `maps.copied_from` remembers where it is from.
+- An unpublished one loses its file and picture, but the row stays: copies show whose build it was.
 
-## Генерация
+## Generation
 
 ```mermaid
 sequenceDiagram
-    participant B as Браузер
+    participant B as Browser
     participant G as api
     participant P as postgres
     participant R as rabbitmq
     participant A as ai
     participant O as Ollama
-    B->>G: POST /api/maps/{id}/chats, текст запроса
-    G->>P: бронь токенов автора, запрос в очередь
+    B->>G: POST /api/maps/{id}/chats, text of the request
+    G->>P: reserve tokens of the author, put the request into the queue
     G-->>B: WebSocket: queue
-    Note over G,P: очередь живёт в Postgres, её можно переставлять
-    G->>R: generation.requests, только когда модель свободна
-    R->>A: запрос и лимит токенов
-    Note over A: поиск сохранённых построек по словам запроса (plan-blocks library)
-    loop до трёх попыток
-        A->>O: промпт, схема и примеры, до трёх подходящих сохранённых построек
-        O-->>A: план в JSON
-        Note over A: проверка по схеме, затем сборка блоков кодом API (plan-blocks):<br/>висящие части и ошибки сборки уходят модели
+    Note over G,P: the queue lives in Postgres and can be reordered
+    G->>R: generation.requests, only when the model is free
+    R->>A: request and token limit
+    Note over A: finds saved builds by the words of the request (plan-blocks library)
+    loop up to three attempts
+        A->>O: prompt, schema and examples, up to three matching saved builds
+        O-->>A: plan in JSON
+        Note over A: checked against the schema, then built with the code of the API (plan-blocks):<br/>floating parts and build errors go back to the model
     end
     A->>R: generation.results
-    R->>G: план
-    G->>P: план, списание токенов, остаток брони вернуть
-    G-->>B: WebSocket: queue и wallet
+    R->>G: plan
+    G->>P: plan, charge tokens, release the rest of the reservation
+    G-->>B: WebSocket: queue and wallet
     B->>G: GET /api/generations/{id}/blocks
-    G-->>B: блоки, посчитанные из плана
+    G-->>B: blocks computed from the plan
     B->>G: POST /api/maps/{id}/place
-    Note over G: дальше обычная правка
+    Note over G: an ordinary edit from here
 ```
 
-**Библиотека построек.** Сохранённые постройки лежат в `services/api/internal/library/builds`: файлы `.litematic`
-и `library.json` с описанием, словами для поиска, заменяемыми материалами и повторяемым срезом. Go встраивает их в
-`api` и в `plan-blocks`, поэтому сервис и API собирают постройку одинаково. Часть плана `template` ставит
-постройку целиком: поворот по `facing`, `repeat` копирует срез, `materials` меняет блоки. Сервис `ai` ищет
-подходящие постройки по словам запроса и предыдущего запроса в чате: слово совпадает и в другой форме (tower,
-towers; стена, стену), редкое слово весит больше. В промпт идут не больше трёх найденных, их описание и пример.
-Если ничего не нашлось, модель не видит ни описаний, ни части `template`, и промпт тот же, что раньше.
+**Library of builds.** Saved builds are in `services/api/internal/library/builds`: `.litematic` files and
+`library.json` with a description, words to search by, materials that can be replaced and a slice that can be repeated.
+Go embeds them into `api` and `plan-blocks`, so the service and the API draw a build in the same way. The plan part
+`template` places a build whole: `facing` rotates it, `repeat` copies the slice, `materials` replaces blocks. The `ai`
+service looks for builds by the words of the request and of the previous request in the chat: another form of a word
+matches too (tower, towers), and a rare word weighs more. At most three found builds go into the prompt, with their
+description and an example. If nothing is found, the model sees neither the descriptions nor the `template` part, and
+the prompt is the same as without a library.
 
-## Кто что может
+## Who can do what
 
-Правило доступа одно, представление `map_access`: владелец проекта и его участники.
+There is one access rule, the view `map_access`: the owner of a project and its members.
 
-| | Владелец | Редактор | Остальные |
+| | Owner | Editor | Others |
 |---|---|---|---|
-| Открыть, править, отменять, экспортировать | да | да | нет, проект для них не существует (404) |
-| Начать свой чат | да | да | нет |
-| Читать чужой чат, ставить его постройки | да | да | нет |
-| Писать в чужой чат или удалить его | нет | нет | нет |
-| Оценить ответ в чужом чате | нет | нет | нет |
-| Переименовать проект | да | нет | нет |
-| Удалить проект | да | нет | нет |
-| Приглашать и убирать людей | да | нет, но может уйти сам | нет |
+| Open, edit, undo, export | yes | yes | no, the project does not exist for them (404) |
+| Start their own chat | yes | yes | no |
+| Read a chat of another person, place its builds | yes | yes | no |
+| Write in a chat of another person or delete it | no | no | no |
+| Rate an answer in a chat of another person | no | no | no |
+| Rename the project | yes | no | no |
+| Delete the project | yes | no | no |
+| Invite and remove people | yes | no, but can leave | no |
 
-Платит автор чата. Если его убрали из проекта, его запросы в этом проекте отменяются, а бронь токенов возвращается.
+The author of a chat pays. If they are removed from the project, their requests in it are canceled and the reserved
+tokens come back.
 
-**Удаление чата.** Только автор. Строки остаются с `chats.deleted_at` (миграция 00013), как у проекта: на ответы
-ссылается журнал токенов. Чат пропадает у всех, его постройки больше нельзя смотреть и ставить, а уже поставленные
-остаются на карте. Незаконченные запросы отменяются, бронь возвращается, оплаченные остаются оплаченными.
+**Deleting a chat.** Only its author can. The rows stay with `chats.deleted_at` (migration 00013), as with a project: the
+token ledger refers to the answers. The chat disappears for everyone, its builds can no longer be viewed or placed, and
+those already placed stay on the map. Unfinished requests are canceled and their reservation comes back, paid ones stay
+paid.
 
-**Удаление проекта.** Блоки, история, файлы, участники и приглашения стираются, незаконченные запросы отменяются.
-Строка проекта с `deleted_at` и чаты остаются: на них ссылается журнал токенов, который нельзя менять. Представление
-`map_access` такие проекты не показывает, поэтому для всех они просто пропадают.
+**Deleting a project.** Blocks, history, files, members and invites are erased, unfinished requests are canceled. The row
+of the project with `deleted_at` and the chats stay: the token ledger refers to them and cannot be changed. The view
+`map_access` does not show such projects, so for everyone they are simply gone.
 
-## Приглашение
+## Invites
 
 ```mermaid
 sequenceDiagram
-    actor A as Владелец
+    actor A as Owner
     participant G as api
     participant D as redis
     participant K as keycloak
     participant P as postgres
-    actor B as Приглашённый
-    A->>G: POST /api/maps/{id}/invites, точный ник
-    G->>D: не больше 20 попыток в минуту
-    G->>K: есть ли такой аккаунт и не заблокирован ли он
-    G->>P: приглашение на 24 часа
-    G-->>B: WebSocket: access, если он в сети
-    B->>G: GET /api/invites, так же при каждом входе
+    actor B as Invited
+    A->>G: POST /api/maps/{id}/invites, exact name
+    G->>D: at most 20 attempts a minute
+    G->>K: is there such an account and is it not blocked
+    G->>P: invite for 24 hours
+    G-->>B: WebSocket: access, if online
+    B->>G: GET /api/invites, also at every login
     B->>G: POST /api/invites/{id}/accept
-    G->>P: удалить приглашение, добавить участника
+    G->>P: delete the invite, add the member
     G-->>A: WebSocket: access
 ```
 
-Ник ищется в Keycloak: он знает о переименованных, заблокированных и тех, кто ещё ни разу не входил.
+The name is looked up in Keycloak: it knows who was renamed, blocked or has never logged in yet.
 
-## Данные
+## Data
 
 ```mermaid
 erDiagram
-    users ||--o{ sessions : "вход"
-    users ||--o{ maps : "владелец"
-    users ||--o{ map_members : "редактор"
+    users ||--o{ sessions : "login"
+    users ||--o{ maps : "owner"
+    users ||--o{ map_members : "editor"
     maps ||--o{ map_members : ""
-    maps ||--o{ map_invites : "ждут ответа"
-    users ||--o{ map_invites : "приглашённый"
-    maps ||--o{ map_chunks : "блоки сейчас"
-    maps ||--o{ map_edits : "история"
-    map_edits ||--o{ map_edit_chunks : "до и после"
-    map_edits ||--o{ map_groups : "постройки после правки"
-    maps ||--o{ map_versions : "файлы .litematic"
+    maps ||--o{ map_invites : "wait for an answer"
+    users ||--o{ map_invites : "invited"
+    maps ||--o{ map_chunks : "blocks now"
+    maps ||--o{ map_edits : "history"
+    map_edits ||--o{ map_edit_chunks : "before and after"
+    map_edits ||--o{ map_groups : "builds after an edit"
+    maps ||--o{ map_versions : ".litematic files"
     maps ||--o{ chats : ""
-    users ||--o{ chats : "автор"
-    chats ||--o{ generations : "запросы и планы"
-    users ||--o{ wallet_entries : "журнал токенов"
+    users ||--o{ chats : "author"
+    chats ||--o{ generations : "requests and plans"
+    users ||--o{ wallet_entries : "token ledger"
     users ||--o{ payments : ""
 ```
 
 ## Redis
 
-Нужен для того, что часто меняется и что не жалко потерять.
+It keeps what changes often and is not a pity to lose.
 
 ```mermaid
 sequenceDiagram
-    actor A as Анна
+    actor A as Anna
     participant G as api
     participant D as redis
-    actor B as Борис
-    A->>G: WebSocket: camera.move, до 10 раз в секунду
-    G->>D: HSETEX project:{id}:online, срок 30 секунд
+    actor B as Boris
+    A->>G: WebSocket: camera.move, up to 10 times a second
+    G->>D: HSETEX project:{id}:online, expires in 30 seconds
     G->>D: PUBLISH project:{id}:presence
-    D-->>G: всем копиям api
-    G-->>B: WebSocket: peers, только последнее положение
-    Note over B: камера плавно едет к новой точке
-    A--xG: закрыла вкладку
-    G->>D: HDEL и PUBLISH left
+    D-->>G: to all copies of api
+    G-->>B: WebSocket: peers, only the last pose
+    Note over B: the camera moves smoothly to the new point
+    A--xG: closes the tab
+    G->>D: HDEL and PUBLISH left
     G-->>B: WebSocket: peers, left
 ```
 
-- **`project:{id}:online`** хранит последнее положение каждого соединения, его читает тот, кто только что вошёл.
-  Каждые 10 секунд запись продлевается. Если `api` упал, она исчезнет сама, и браузеры тоже забудут человека через 30 секунд.
-- **Медленный клиент** не копит очередь: промежуточные положения пропускаются, последнее доходит всегда.
-- **`limit:invite:{user}`** считает приглашения за минуту.
+- **`project:{id}:online`** has the last pose of every connection, someone who has just entered reads it. The entry is
+  prolonged every 10 seconds. If `api` crashes, it expires by itself, and browsers forget the person after 30 seconds too.
+- **A slow client** does not collect a queue: poses in between are skipped, the last one always arrives.
+- **`limit:invite:{user}`** counts invites within a minute.
 
-Камеры дойдут и до людей на другой копии `api`. Правки пока рассылает та копия, которая их приняла, поэтому для
-нескольких копий их тоже надо перевести на pub/sub. Пользователи, приглашения, чанки и история остаются в Postgres.
+Cameras also reach people on another copy of `api`. Edits are sent only by the copy that has accepted them, so several
+copies would need pub/sub for them too. Users, invites, chunks and history stay in Postgres.

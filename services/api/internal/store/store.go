@@ -74,6 +74,8 @@ type Store struct {
 	OnWallet func(int64)
 	// Every account gets them once, at login. 0 turns them off.
 	WelcomeTokens int64
+	// Every account gets a small flat project once, at login.
+	TestWorld bool
 }
 
 // Open connects to the database and applies migrations.
@@ -110,54 +112,58 @@ func (s *Store) Ping(ctx context.Context) error {
 // CreateMap saves the whole project in one transaction. The uploaded file becomes version 1.
 func (s *Store) CreateMap(ctx context.Context, m *Map, w *world.World, file []byte) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(m).Error; err != nil {
-			return err
-		}
-		version := MapVersion{MapID: m.ID, Number: 1, Kind: "import", File: file}
-		if err := tx.Create(&version).Error; err != nil {
-			return err
-		}
+		return createMap(tx, m, w, file)
+	})
+}
 
-		// Chunks are encoded batch by batch to avoid a second copy of the map in memory.
-		batch := make([]MapChunk, 0, 256)
-		flush := func() error {
-			if len(batch) == 0 {
-				return nil
-			}
-			err := tx.Create(&batch).Error
-			batch = batch[:0]
-			return err
-		}
-		for p, c := range w.Chunks {
-			batch = append(batch, MapChunk{MapID: m.ID, CX: p.CX, CY: p.CY, CZ: p.CZ, Data: c.Bytes()})
-			if len(batch) == cap(batch) {
-				if err := flush(); err != nil {
-					return err
-				}
-			}
-		}
-		if err := flush(); err != nil {
-			return err
-		}
+func createMap(tx *gorm.DB, m *Map, w *world.World, file []byte) error {
+	if err := tx.Create(m).Error; err != nil {
+		return err
+	}
+	version := MapVersion{MapID: m.ID, Number: 1, Kind: "import", File: file}
+	if err := tx.Create(&version).Error; err != nil {
+		return err
+	}
 
-		blockEntities := make([]MapBlockEntity, 0, len(w.BlockEntities))
-		for p, data := range w.BlockEntities {
-			blockEntities = append(blockEntities, MapBlockEntity{MapID: m.ID, X: p.X, Y: p.Y, Z: p.Z, NBT: data})
+	// Chunks are encoded batch by batch to avoid a second copy of the map in memory.
+	batch := make([]MapChunk, 0, 256)
+	flush := func() error {
+		if len(batch) == 0 {
+			return nil
 		}
-		if len(blockEntities) > 0 {
-			if err := tx.CreateInBatches(blockEntities, 1000).Error; err != nil {
+		err := tx.Create(&batch).Error
+		batch = batch[:0]
+		return err
+	}
+	for p, c := range w.Chunks {
+		batch = append(batch, MapChunk{MapID: m.ID, CX: p.CX, CY: p.CY, CZ: p.CZ, Data: c.Bytes()})
+		if len(batch) == cap(batch) {
+			if err := flush(); err != nil {
 				return err
 			}
 		}
-		entities := make([]MapEntity, 0, len(w.Entities))
-		for _, e := range w.Entities {
-			entities = append(entities, MapEntity{MapID: m.ID, X: e.X, Y: e.Y, Z: e.Z, NBT: e.NBT})
+	}
+	if err := flush(); err != nil {
+		return err
+	}
+
+	blockEntities := make([]MapBlockEntity, 0, len(w.BlockEntities))
+	for p, data := range w.BlockEntities {
+		blockEntities = append(blockEntities, MapBlockEntity{MapID: m.ID, X: p.X, Y: p.Y, Z: p.Z, NBT: data})
+	}
+	if len(blockEntities) > 0 {
+		if err := tx.CreateInBatches(blockEntities, 1000).Error; err != nil {
+			return err
 		}
-		if len(entities) > 0 {
-			return tx.CreateInBatches(entities, 1000).Error
-		}
-		return nil
-	})
+	}
+	entities := make([]MapEntity, 0, len(w.Entities))
+	for _, e := range w.Entities {
+		entities = append(entities, MapEntity{MapID: m.ID, X: e.X, Y: e.Y, Z: e.Z, NBT: e.NBT})
+	}
+	if len(entities) > 0 {
+		return tx.CreateInBatches(entities, 1000).Error
+	}
+	return nil
 }
 
 // Column is a non-empty chunk column with the range of its sections.

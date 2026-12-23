@@ -4,14 +4,14 @@ A portfolio pet project: a web editor for Minecraft builds (`.litematic`) with 3
 collaborative editing. Everything runs locally with `make up`. No real payments, deploy is optional.
 
 Read first: [docs/handoff.md](docs/handoff.md) (where the work stopped), [docs/todo.md](docs/todo.md),
-[docs/architecture.md](docs/architecture.md), [README.md](README.md). Docs are in Russian.
+[docs/architecture.md](docs/architecture.md), [README.md](README.md). The docs are in Russian, except architecture.md.
 
 ## How we work
 
 - Never commit or push. The owner commits and pushes themself. Work in small parts, stop after each one,
   say how it was checked and suggest a commit message.
 - Talk to the owner in Russian, plainly and briefly.
-- Code, comments, UI text and file names in English. Only `docs/` is in Russian.
+- Code, comments, UI text and file names in English. Only `docs/` is in Russian, except `docs/architecture.md`.
 - `docs/plan.md` belongs to the owner: do not change it. If a decision in it gets in the way, say so.
 - `services/` is the backend, `apps/` the apps. Compose takes values from env. Secrets only in `.env`,
   examples in `.env.example`.

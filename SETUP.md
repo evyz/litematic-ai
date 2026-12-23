@@ -123,7 +123,8 @@ This way was not checked with a real provider yet. `make evals` shows how well a
 
 ## First steps
 
-1. **A project.** Click **New project** and choose a `.litematic` file. The `mocks/` folder has some.
+1. **A project.** Open **Test world**: every account gets this flat map of 50 by 50 blocks once. **New project** imports
+   your own `.litematic` file.
 2. **3D.** Drag to look around, `WASD` to move, `Space` and `Shift` for height. Tools are at the bottom, settings
    are behind the gear.
 3. **Tokens.** Every account gets 10,000 welcome tokens at login, the bell shows it. For more click **Top up**: a test
