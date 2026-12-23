@@ -48,7 +48,7 @@ func TestLocate(t *testing.T) {
 
 // Expected numbers come from docs/plan.md, section 8.
 func TestChineseTree(t *testing.T) {
-	file, w := load(t, filepath.Join(mocks, "chinese_tree.litematic"))
+	file, w := load(t, filepath.Join(mocks, "tree.litematic"))
 	r := file.Regions[0]
 	if file.DataVersion != 3337 || len(file.Regions) != 1 || len(r.Palette) != 23 ||
 		r.Min != (litematic.Vec3{}) || r.Size != (litematic.Vec3{X: 12, Y: 10, Z: 11}) {

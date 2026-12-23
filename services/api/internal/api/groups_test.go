@@ -456,7 +456,7 @@ func TestGroupsPostgres(t *testing.T) {
 	call("editor", "POST", path+"/edits", `{"type":"fill","from":[0,0,0],"to":[0,0,0],"block":"air"}`, 200, nil)
 	// A ground block far from the build: the size of an export tells where the build is.
 	call("editor", "POST", path+"/edits", `{"type":"fill","from":[20,0,0],"to":[20,0,0],"block":"stone"}`, 200, nil)
-	house, err := os.ReadFile("../../../../mocks/Ivys_Starter_House-from-abfielder.litematic")
+	house, err := os.ReadFile("../../../../mocks/starter-house.litematic")
 	must(err)
 	_, err = db.Exec("insert into map_versions (map_id, number, kind, file, created_at) values ($1, 1, 'import', $2, now())", project, house)
 	must(err)

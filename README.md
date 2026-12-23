@@ -295,6 +295,7 @@ After an edit the WebSocket sends `palette`, the changed sections and `edited` t
 ## License
 
 The code is under the [MIT License](LICENSE). The built-in textures are Pixel Perfection CE under
-[CC BY-SA 4.0](apps/web/assets/LICENSE.md). The maps in `mocks/` belong to their authors and are not covered by it.
+[CC BY-SA 4.0](apps/web/assets/LICENSE.md). The maps in `mocks/` were downloaded from the internet, belong to their
+authors and are not covered by it.
 
 This is not an official Minecraft product. It is not approved by or associated with Mojang or Microsoft.

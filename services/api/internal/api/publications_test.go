@@ -93,7 +93,7 @@ func TestPublicationsPostgres(t *testing.T) {
 		HasMore      bool
 	}
 
-	house, err := os.ReadFile("../../../../mocks/Ivys_Starter_House-from-abfielder.litematic")
+	house, err := os.ReadFile("../../../../mocks/starter-house.litematic")
 	must(err)
 	var project struct{ ID string }
 	parse(form("author", "/maps", map[string]string{"name": "House"}, map[string][]byte{"file": house}, 201), &project)
